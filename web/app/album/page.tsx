@@ -10,6 +10,18 @@ import { saveToGallery } from "@/lib/download";
 
 const tilt = (id: string) => ((id.charCodeAt(0) + id.charCodeAt(3) * 7) % 7) - 3; // -3..3 deg
 
+/** Photo-corner mounts (four small paper triangles) that hold a print on the page. */
+const CORNERS = [
+  { pos: "right-0 top-0", clip: "polygon(0 0,100% 0,100% 100%)" },
+  { pos: "left-0 top-0", clip: "polygon(0 0,100% 0,0 100%)" },
+  { pos: "right-0 bottom-0", clip: "polygon(100% 0,100% 100%,0 100%)" },
+  { pos: "left-0 bottom-0", clip: "polygon(0 0,100% 100%,0 100%)" },
+];
+const cornerColor = "color-mix(in srgb, var(--accent) 30%, #3a2a22)";
+/** Washi tape with torn, zig-zag ends. */
+const TAPE_CLIP = "polygon(0 0,100% 0,96% 25%,100% 50%,96% 75%,100% 100%,0 100%,4% 75%,0 50%,4% 25%)";
+const tapeBg = "repeating-linear-gradient(-45deg, color-mix(in srgb, var(--accent) 34%, transparent) 0 6px, color-mix(in srgb, var(--accent) 20%, transparent) 6px 12px), rgb(255 255 255 / .45)";
+
 /** One book page per photo session. */
 function PhotoPage({ s, n, config, onDownload }: { s: PhotoSession; n: number; config: BoothConfig; onDownload: (s: PhotoSession) => void }) {
   const img = displayImage(s)!;
@@ -18,40 +30,59 @@ function PhotoPage({ s, n, config, onDownload }: { s: PhotoSession; n: number; c
   const font = `"${config.blessing_font}", cursive`;
 
   return (
-    <div className="relative flex size-full flex-col items-center p-[7cqw] pb-[11cqw]" dir="rtl">
+    <div className="relative flex size-full flex-col items-center px-[7cqw] pb-[12cqw] pt-[10cqw]" dir="rtl">
+      {/* running head */}
+      <p className="absolute inset-x-[10cqw] top-[3.6cqw] truncate text-center text-[2.6cqw] tracking-normal text-stone-400" style={{ fontFamily: "var(--font), Heebo, sans-serif" }}>
+        {config.event_title}
+      </p>
+
       {isPolaroid ? (
-        <div className="flex flex-1 items-center justify-center">
+        <div className="flex min-h-0 flex-1 items-center justify-center">
           <div className="relative" style={{ transform: `rotate(${tilt(s.id)}deg)` }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={img} alt="" loading="lazy" className="max-h-[96cqw] w-[78cqw] object-contain shadow-[0_8px_20px_-6px_rgba(0,0,0,.35)]" />
-            <span className="absolute -top-[2.5cqw] left-1/2 h-[6cqw] w-[24cqw] -translate-x-1/2 rotate-[-4deg] bg-amber-100/70 shadow-sm" />
+            <img src={img} alt="" loading="lazy" className="max-h-[96cqw] w-[76cqw] object-contain shadow-[0_1px_2px_rgba(0,0,0,.2),0_12px_24px_-8px_rgba(0,0,0,.4)]" />
+            <span aria-hidden className="absolute -top-[3cqw] left-1/2 h-[7cqw] w-[28cqw] -translate-x-1/2 rotate-[-4deg] shadow-[0_1px_2px_rgba(0,0,0,.12)]"
+              style={{ background: tapeBg, clipPath: TAPE_CLIP }} />
             {!s.blessing_image_url && s.guest_message && (
-              <p className="mt-[3cqw] text-center text-[6cqw] leading-tight text-slate-700" style={{ fontFamily: font }}>{s.guest_message}</p>
+              <p className="mt-[3cqw] text-center text-[6cqw] leading-tight text-stone-700" style={{ fontFamily: font }}>{s.guest_message}</p>
             )}
           </div>
         </div>
       ) : (
         <>
           <div className="flex min-h-0 flex-[1.6] items-center justify-center">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={img} alt="" loading="lazy" className="max-h-full max-w-full rounded-[1cqw] border-[1.6cqw] border-white object-contain shadow-[0_8px_20px_-6px_rgba(0,0,0,.35)]" style={{ transform: `rotate(${tilt(s.id) * 0.4}deg)` }} />
+            <div className="relative max-h-full bg-white p-[1.4cqw] shadow-[0_1px_2px_rgba(0,0,0,.18),0_12px_24px_-10px_rgba(0,0,0,.4)]" style={{ transform: `rotate(${tilt(s.id) * 0.4}deg)` }}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={img} alt="" loading="lazy" className="block max-h-[62cqw] max-w-full object-contain" />
+              {CORNERS.map((c) => (
+                <span key={c.pos} aria-hidden className={`absolute size-[6cqw] ${c.pos}`}
+                  style={{ background: cornerColor, clipPath: c.clip, margin: "-0.8cqw", boxShadow: "inset 0 0 0 1px rgb(255 255 255 / .15)" }} />
+              ))}
+            </div>
           </div>
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-[3cqw] text-center">
             {s.guest_message ? (
-              <p className="text-[7cqw] leading-[1.15] text-slate-700" style={{ fontFamily: font }}>{s.guest_message}</p>
+              <figure className="relative">
+                <span aria-hidden className="absolute -right-[4cqw] -top-[6cqw] text-[12cqw] leading-none" style={{ color: "color-mix(in srgb, var(--accent) 70%, transparent)", fontFamily: "Georgia, serif" }}>”</span>
+                <blockquote className="text-[7cqw] leading-[1.15] text-stone-700" style={{ fontFamily: font }}>{s.guest_message}</blockquote>
+              </figure>
             ) : (
-              <span className="text-[6cqw] text-slate-300">✦</span>
+              <span aria-hidden className="text-[5cqw] tracking-[2cqw]" style={{ color: "color-mix(in srgb, var(--accent) 60%, #d6d3d1)" }}>✦✦✦</span>
             )}
           </div>
         </>
       )}
 
-      <div className="absolute inset-x-[6cqw] bottom-[3.5cqw] flex items-center justify-between text-[3cqw] text-slate-400">
-        <span>{n}</span>
-        <button onClick={(e) => { e.stopPropagation(); onDownload(s); }} className="relative z-30 flex items-center gap-[1cqw] rounded-full px-[3cqw] py-[1cqw] hover:bg-black/5">
-          <Download className="size-[3.5cqw]" /> הורדה
-        </button>
-        <span>{time}</span>
+      {/* footer: time · page number · download */}
+      <div className="absolute inset-x-[6cqw] bottom-[3.2cqw] grid grid-cols-3 items-center text-[3cqw] text-stone-400">
+        <span className="text-right tabular-nums" dir="ltr">{time}</span>
+        <span className="text-center font-semibold tabular-nums text-stone-500" style={{ fontFamily: "Georgia, 'Frank Ruhl Libre', serif" }}>— {n} —</span>
+        <span className="flex justify-end">
+          <button onClick={(e) => { e.stopPropagation(); onDownload(s); }} aria-label={`הורדת תמונה ${n}`}
+            className="relative z-30 flex items-center gap-[1cqw] rounded-full border border-stone-300/70 bg-white/60 px-[2.6cqw] py-[1cqw] text-stone-500 transition hover:bg-white">
+            <Download className="size-[3.4cqw]" /> הורדה
+          </button>
+        </span>
       </div>
     </div>
   );
@@ -138,15 +169,21 @@ export default function AlbumPage() {
   const cur = open !== null && items ? items[open] : null;
 
   return (
-    <main className="event-theme min-h-dvh">
-      <header className="px-4 pb-3 pt-6 text-center">
-        <h1 className="text-[clamp(1.8rem,4.5vw,3rem)] font-black leading-tight">{config?.event_title ?? "האלבום"}</h1>
-        <div className="mt-2 flex items-center justify-center gap-3 text-sm">
-          <span className="opacity-60">{n} רגעים · מתעדכן בזמן אמת 🔴</span>
-          <div className="flex rounded-full p-0.5" style={{ background: "var(--banner)" }}>
+    <main className="event-theme event-glow min-h-dvh overflow-x-hidden">
+      <header className="px-4 pb-3 pt-[max(1.25rem,env(safe-area-inset-top))] text-center">
+        <h1 className="text-[clamp(1.7rem,4.2vw,2.8rem)] font-black leading-tight" style={{ color: "var(--text)" }}>{config?.event_title ?? "האלבום"}</h1>
+        <div className="mt-2 flex flex-wrap items-center justify-center gap-3 text-sm">
+          <span className="flex items-center gap-2 rounded-full px-3 py-1.5 font-semibold" style={{ background: "color-mix(in srgb, var(--banner) 80%, transparent)", color: "var(--ink)" }}>
+            <span className="relative flex size-2.5">
+              <span className="absolute inline-flex size-full animate-ping rounded-full bg-rose-500 opacity-60" />
+              <span className="relative inline-flex size-2.5 rounded-full bg-rose-500" />
+            </span>
+            {n} רגעים · מתעדכן בזמן אמת
+          </span>
+          <div className="flex rounded-full p-1" style={{ background: "var(--banner)", boxShadow: "inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent)" }}>
             {([["book", "ספר", BookOpen], ["grid", "גלריה", LayoutGrid]] as const).map(([k, l, Icon]) => (
-              <button key={k} onClick={() => setView(k)} className="flex items-center gap-1 rounded-full px-3 py-1 font-bold"
-                style={view === k ? { background: "var(--accent)", color: "#fff" } : undefined}>
+              <button key={k} onClick={() => setView(k)} aria-pressed={view === k} className="flex min-h-9 items-center gap-1.5 rounded-full px-4 font-bold transition"
+                style={view === k ? { background: "var(--accent)", color: "#fff" } : { color: "var(--ink)" }}>
                 <Icon className="size-4" /> {l}
               </button>
             ))}
@@ -157,19 +194,19 @@ export default function AlbumPage() {
       {items === null || !config ? (
         <div className="flex justify-center py-24"><Loader2 className="size-10 animate-spin" /></div>
       ) : view === "book" ? (
-        <div className="pb-6"><Book pages={pages} controlsColor="var(--text)" reserveTop={130} /></div>
+        <div className="pb-6"><Book pages={pages} controlsColor="var(--ink)" reserveTop={150} /></div>
       ) : !n ? (
-        <p className="py-24 text-center text-xl opacity-70">התמונות הראשונות בדרך… 📸</p>
+        <p className="py-24 text-center text-xl" style={{ color: "var(--ink)", opacity: .75 }}>התמונות הראשונות בדרך… 📸</p>
       ) : (
         <div className="masonry mx-auto max-w-7xl columns-2 px-3 pb-10 sm:columns-3 lg:columns-4">
           {items.map((s, i) => (
-            <figure key={s.id} className="animate-pop overflow-hidden rounded-2xl shadow-lg" style={{ background: "var(--banner)" }}>
-              <button onClick={() => setOpen(i)} className="block w-full" aria-label={`הגדלת תמונה ${n - i}`}>
+            <figure key={s.id} className="animate-pop overflow-hidden rounded-2xl bg-white p-2 shadow-[0_10px_30px_-12px_rgb(0_0_0/.35)]">
+              <button onClick={() => setOpen(i)} className="block w-full overflow-hidden rounded-xl" aria-label={`הגדלת תמונה ${n - i}`}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={displayImage(s)!} alt="" loading="lazy" className="w-full" />
               </button>
-              <figcaption className="flex items-start gap-2 p-3">
-                <p className="flex-1 text-lg leading-snug" style={{ fontFamily: `"${config.blessing_font}", cursive` }}>
+              <figcaption className="flex items-start gap-2 px-1.5 pb-1 pt-2.5">
+                <p className="flex-1 text-lg leading-snug text-stone-700" style={{ fontFamily: `"${config.blessing_font}", cursive` }}>
                   {s.guest_message && !s.blessing_image_url ? s.guest_message : ""}
                 </p>
                 <button onClick={() => dl(s)} className="shrink-0 rounded-full p-2" style={{ background: "var(--accent)", color: "#fff" }} aria-label="הורדה">

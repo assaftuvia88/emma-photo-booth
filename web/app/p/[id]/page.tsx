@@ -69,12 +69,18 @@ export default function GuestPage() {
   }, [editing, polaroid, shots, s]);
 
   if (missing) return (
-    <main className="event-theme flex min-h-dvh flex-col items-center justify-center gap-4 p-6 text-center">
-      <p className="text-2xl font-bold">התמונה לא נמצאה 🤔</p>
-      <Link href="/album" className="btn btn-accent">לכל האלבום 📸</Link>
+    <main className="event-theme event-glow flex min-h-dvh flex-col items-center justify-center gap-5 p-6 text-center">
+      <span className="text-6xl">🤔</span>
+      <p className="text-2xl font-black" style={{ color: "var(--ink)" }}>התמונה לא נמצאה</p>
+      <Link href="/album" className="btn btn-accent min-h-14 px-8 text-lg"><BookOpen className="size-5" /> לכל האלבום</Link>
     </main>
   );
-  if (!s || !config) return <main className="event-theme flex min-h-dvh items-center justify-center"><Loader2 className="size-10 animate-spin" /></main>;
+  if (!s || !config) return (
+    <main className="event-theme event-glow flex min-h-dvh flex-col items-center justify-center gap-4">
+      <Loader2 className="size-10 animate-spin" style={{ color: "var(--accent)" }} />
+      <p className="font-bold" style={{ color: "var(--ink)" }}>מביאים את התמונה…</p>
+    </main>
+  );
 
   const template = sessionTemplate(s, config) ?? resolveLayout(config, "polaroid");
   const mainImage = displayImage(s)!;
@@ -110,18 +116,20 @@ export default function GuestPage() {
   const livePreview = editing && polaroid && shots;
 
   return (
-    <main className="event-theme min-h-dvh pb-[env(safe-area-inset-bottom)]">
-      <div className="mx-auto flex max-w-xl flex-col gap-5 px-4 py-6">
-        <header className="text-center">
-          <h1 className="text-3xl font-black leading-tight">{config.event_title}</h1>
-          {config.event_subtitle && <p className="mt-1 opacity-80">{config.event_subtitle}</p>}
+    <main className="event-theme event-glow min-h-dvh pb-[env(safe-area-inset-bottom)]">
+      <div className="mx-auto flex max-w-xl flex-col gap-4 px-4 pb-8 pt-[max(1rem,env(safe-area-inset-top))]">
+        <header className="animate-rise text-center">
+          <p className="text-sm font-bold" style={{ color: "var(--ink)", opacity: .75 }}>
+            {config.event_title}{config.event_subtitle ? ` · ${config.event_subtitle}` : ""}
+          </p>
+          <h1 className="text-[1.75rem] font-black leading-tight" style={{ color: "var(--text)" }}>התמונה שלכם מוכנה ✨</h1>
         </header>
 
         {!editing && (hasGif || hasRaw) && (
-          <div className="mx-auto flex gap-1 rounded-2xl p-1" style={{ background: "var(--banner)" }}>
+          <div className="mx-auto flex gap-1 rounded-full p-1 shadow-sm" style={{ background: "var(--banner)", boxShadow: "inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent)" }}>
             {([["final", "התמונה"], ...(hasGif ? [["gif", "GIF מונפש"]] : []), ...(hasRaw ? [["raw", "תמונות בודדות"]] : [])] as [View, string][]).map(([k, l]) => (
-              <button key={k} onClick={() => setView(k)} className="rounded-xl px-4 py-2 text-sm font-bold transition"
-                style={view === k ? { background: "var(--accent)", color: "#fff" } : undefined}>{l}</button>
+              <button key={k} onClick={() => setView(k)} aria-pressed={view === k} className="min-h-10 rounded-full px-4 text-sm font-bold transition"
+                style={view === k ? { background: "var(--accent)", color: "#fff" } : { color: "var(--ink)" }}>{l}</button>
             ))}
           </div>
         )}
@@ -129,11 +137,11 @@ export default function GuestPage() {
         {view === "raw" && !editing ? (
           <div className="grid grid-cols-2 gap-3">
             {s.raw_photo_urls.map((u, i) => (
-              <button key={u} onClick={() => run(`raw${i}`, () => saveToGallery(u, `photo-${s.id}-${i + 1}.jpg`))} className="relative overflow-hidden rounded-2xl shadow-lg" aria-label={`הורדת תמונה ${i + 1}`}>
+              <button key={u} onClick={() => run(`raw${i}`, () => saveToGallery(u, `photo-${s.id}-${i + 1}.jpg`))} className="animate-pop relative overflow-hidden rounded-2xl shadow-lg" style={{ animationDelay: `${i * 60}ms` }} aria-label={`הורדת תמונה ${i + 1}`}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={u} alt="" className="w-full" />
-                <span className="absolute bottom-2 left-2 rounded-full bg-black/50 p-2 text-white">
-                  {busy === `raw${i}` ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
+                <span className="absolute bottom-2 left-2 rounded-full bg-black/55 p-2.5 text-white">
+                  {busy === `raw${i}` ? <Loader2 className="size-5 animate-spin" /> : <Download className="size-5" />}
                 </span>
               </button>
             ))}
@@ -142,59 +150,68 @@ export default function GuestPage() {
           <CompositionCanvas config={template} photos={shots} blessing={text || " "} className="!rounded-3xl !shadow-2xl" />
         ) : (
           // eslint-disable-next-line @next/next/no-img-element
-          <img key={current} src={current} alt="" className="animate-pop w-full rounded-3xl shadow-2xl" />
+          <img key={current} src={current} alt="" className="animate-reveal w-full rounded-3xl shadow-[0_24px_60px_-20px_rgb(0_0_0/.45)] ring-1 ring-black/5" />
+        )}
+
+        {/* ---- save / share: right under the photo, above the fold ---- */}
+        {!editing && view !== "raw" && (
+          <div className="grid grid-cols-[1.35fr_1fr] gap-3">
+            <button onClick={() => run("dl", () => saveToGallery(current, `${config.event_title.slice(0, 20)}-${s.id}.${ext}`))} className="btn btn-accent min-h-16 whitespace-nowrap px-3 text-lg">
+              {busy === "dl" ? <Loader2 className="size-6 animate-spin" /> : <Download className="size-6" />} שמירה בגלריה
+            </button>
+            <button onClick={() => run("share", () => shareWhatsApp({ url: pageUrl, imageUrl: current, text: config.event_title, filename: `photo-${s.id}.${ext}` }))}
+              className="btn min-h-16 whitespace-nowrap px-3 text-lg text-white" style={{ background: "linear-gradient(180deg,#2fe07a,#1fae55)", boxShadow: "0 10px 24px -10px #1fae55", textShadow: "0 1px 2px rgb(0 0 0 / .2)" }}>
+              {busy === "share" ? <Loader2 className="size-6 animate-spin" /> : <Share2 className="size-6" />} שיתוף
+            </button>
+          </div>
         )}
 
         {/* ---- blessing ---- */}
         {editing ? (
-          <div className="space-y-3 rounded-3xl p-4 shadow-lg" style={{ background: "var(--banner)" }}>
-            <p className="font-bold">{polaroid ? "✍️ כתבו ברכה, והיא תיכתב על הפולארויד" : "💌 כתבו ברכה, והיא תופיע לצד התמונה בספר האלבום"}</p>
+          <div className="animate-rise space-y-3 rounded-3xl p-4 shadow-lg" style={{ background: "var(--banner)", boxShadow: "0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent), 0 14px 34px -16px rgb(0 0 0 / .35)" }}>
+            <p className="text-lg font-black" style={{ color: "var(--ink)" }}>{polaroid ? "✍️ כתבו ברכה, והיא תיכתב על הפולארויד" : "💌 כתבו ברכה, והיא תופיע לצד התמונה בספר האלבום"}</p>
             <textarea value={text} autoFocus rows={3} maxLength={polaroid ? MAX_BLESSING : 280} onChange={(e) => setText(e.target.value)}
               placeholder={polaroid ? "מזל טוב אמה! 💕" : "כתבו כאן את הברכה…"}
-              className="w-full resize-none rounded-2xl border-2 bg-white p-3 text-2xl leading-snug text-slate-800 outline-none"
+              className="w-full resize-none rounded-2xl border-2 bg-white p-3 text-2xl leading-snug text-slate-800 outline-none transition focus:shadow-[0_0_0_4px_color-mix(in_srgb,var(--accent)_30%,transparent)]"
               style={{ borderColor: "var(--accent)", fontFamily: blessingFont }} />
-            <div className="flex items-center justify-between text-xs opacity-60">
+            <div className="flex items-center justify-between text-xs" style={{ color: "var(--ink)", opacity: .7 }}>
               <span>{polaroid && !shots && !err ? "טוען תצוגה מקדימה…" : ""}</span>
-              <span className="tabular-nums">{text.length}/{polaroid ? MAX_BLESSING : 280}</span>
+              <span className="tabular-nums" dir="ltr">{text.length}/{polaroid ? MAX_BLESSING : 280}</span>
             </div>
             {err && <p className="text-sm text-rose-600">{err}</p>}
             <div className="grid grid-cols-[1fr_auto] gap-2">
-              <button onClick={submit} disabled={saving || !text.trim()} className="btn btn-accent text-lg">
+              <button onClick={submit} disabled={saving || !text.trim()} className="btn btn-accent min-h-14 text-lg">
                 {saving ? <Loader2 className="size-5 animate-spin" /> : <Check className="size-5" />}
                 {polaroid ? "הצמידו לפולארויד" : "שמרו ברכה"}
               </button>
-              <button onClick={() => setEditing(false)} className="btn btn-ghost">ביטול</button>
+              <button onClick={() => setEditing(false)} className="btn btn-ghost min-h-14">ביטול</button>
             </div>
           </div>
         ) : (
-          <>
-            {s.guest_message && !s.blessing_image_url && (
-              <p className="rounded-2xl px-5 py-4 text-center text-2xl leading-snug" style={{ background: "var(--banner)", fontFamily: blessingFont }}>{s.guest_message}</p>
-            )}
+          <section className="space-y-3 rounded-3xl p-4" style={{ background: "color-mix(in srgb, var(--banner) 85%, transparent)", boxShadow: "inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent)" }}>
             {done && (
-              <p className="flex items-center justify-center gap-2 font-bold"><Check className="size-5" /> {polaroid ? "הברכה הוצמדה לפולארויד 💖" : "הברכה נשמרה באלבום 💖"}</p>
+              <p className="animate-pop flex items-center justify-center gap-2 font-bold" style={{ color: "var(--ink)" }}><Check className="size-5" /> {polaroid ? "הברכה הוצמדה לפולארויד 💖" : "הברכה נשמרה באלבום 💖"}</p>
             )}
-            <button onClick={startEdit} className="btn btn-ghost text-lg">
+            {s.guest_message && !s.blessing_image_url ? (
+              <figure className="relative rounded-2xl bg-white/70 px-5 pb-4 pt-6 text-center">
+                <span aria-hidden className="absolute right-3 top-0 text-5xl leading-none" style={{ color: "var(--accent)" }}>”</span>
+                <blockquote className="text-2xl leading-snug text-slate-700" style={{ fontFamily: blessingFont }}>{s.guest_message}</blockquote>
+              </figure>
+            ) : !s.guest_message && (
+              <div className="text-center">
+                <p className="text-lg font-black" style={{ color: "var(--ink)" }}>💌 השאירו ברכה לחוגגת</p>
+                <p className="text-sm" style={{ color: "var(--ink)", opacity: .75 }}>{polaroid ? "היא תיכתב בכתב יד על הפולארויד ותופיע בספר האלבום" : "היא תופיע לצד התמונה בספר האלבום"}</p>
+              </div>
+            )}
+            <button onClick={startEdit} className={`btn min-h-14 w-full text-lg ${s.guest_message ? "btn-ghost" : "btn-accent"}`}>
               <PenLine className="size-5" />
               {s.guest_message ? "עריכת הברכה" : polaroid ? "כתבו ברכה על הפולארויד ✍️" : "הוסיפו ברכה לאלבום 💌"}
             </button>
-          </>
+          </section>
         )}
 
-        {!editing && view !== "raw" && (
-          <div className="grid grid-cols-2 gap-3">
-            <button onClick={() => run("dl", () => saveToGallery(current, `${config.event_title.slice(0, 20)}-${s.id}.${ext}`))} className="btn btn-accent text-lg">
-              {busy === "dl" ? <Loader2 className="size-5 animate-spin" /> : <Download className="size-5" />} הורדה לגלריה ⬇️
-            </button>
-            <button onClick={() => run("share", () => shareWhatsApp({ url: pageUrl, imageUrl: current, text: config.event_title, filename: `photo-${s.id}.${ext}` }))}
-              className="btn text-lg text-white" style={{ background: "#25D366" }}>
-              {busy === "share" ? <Loader2 className="size-5 animate-spin" /> : <Share2 className="size-5" />} שיתוף בוואטסאפ 📲
-            </button>
-          </div>
-        )}
-
-        <Link href="/album" className="btn btn-ghost py-4 text-xl">
-          <BookOpen className="size-6" /> לכל האלבום 📸
+        <Link href="/album" className="btn btn-ghost min-h-14 text-lg">
+          <BookOpen className="size-5" /> לכל האלבום 📸
         </Link>
       </div>
     </main>

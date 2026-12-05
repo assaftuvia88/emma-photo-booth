@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
-import { AlertTriangle, Camera, Check, Loader2, Maximize, RefreshCw, Send } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Camera, Check, GalleryVertical, Hand, Image as ImageIcon, LayoutGrid, Loader2, LucideIcon, Maximize, QrCode, RefreshCw, Send, Smile, SquareUser } from "lucide-react";
 import { BoothConfig, isLayout, LayoutMode, layoutLabel, newSessionId, pickTemplate, resolveLayout, shotCount, siteUrl } from "@/lib/config";
 import CompositionCanvas from "@/components/CompositionCanvas";
 import { MAX_BLESSING, saveBlessingText, stampPolaroidBlessing } from "@/lib/blessing";
@@ -362,68 +362,112 @@ export default function BoothPage() {
   const showCamera = phase === "setup" || phase === "ready" || phase === "shooting";
 
   return (
-    <main className="event-theme relative h-dvh select-none overflow-hidden" style={{ touchAction: "manipulation" }}>
+    <main className="event-theme event-glow relative h-dvh select-none overflow-hidden" style={{ touchAction: "manipulation" }}>
       {/* live mirrored preview */}
       <video ref={videoRef} playsInline muted autoPlay
         className={`absolute inset-0 size-full object-cover transition-opacity duration-500 ${showCamera && phase !== "setup" ? "opacity-100" : "opacity-0"}`}
         style={{ transform: "scaleX(-1)" }} />
 
-      {/* top title bar */}
+      {/* scrim over the camera: soft vignette + top/bottom fades in the event colour, so text stays legible */}
+      {(phase === "ready" || phase === "shooting") && (
+        <div aria-hidden className="pointer-events-none absolute inset-0 z-[5]"
+          style={{
+            background:
+              "linear-gradient(to bottom, color-mix(in srgb, var(--bg) 55%, transparent) 0%, transparent 28%, transparent 52%, color-mix(in srgb, var(--bg) 70%, transparent) 100%)," +
+              "radial-gradient(130% 95% at 50% 50%, transparent 55%, rgb(0 0 0 / .28) 100%)",
+          }} />
+      )}
+
+      {/* top title */}
       {phase !== "done" && (
-        <header className="absolute inset-x-0 top-0 z-10 px-6 pb-10 pt-5 text-center"
-          style={{ background: phase === "setup" ? undefined : "linear-gradient(to bottom, color-mix(in srgb, var(--bg) 92%, transparent), transparent)" }}>
-          <h1 className="text-[clamp(1.8rem,4.5vw,3.6rem)] font-black leading-tight">{config.event_title}</h1>
-          {config.event_subtitle && <p className="text-[clamp(1rem,2vw,1.5rem)] opacity-80">{config.event_subtitle}</p>}
+        <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-center px-6 pt-[max(1.25rem,env(safe-area-inset-top))]">
+          <div className={`animate-rise relative text-center ${phase === "setup" || phase === "processing" ? "px-6 py-3" : "glass rounded-[2rem] px-[clamp(1.5rem,4vw,3rem)] py-[clamp(.6rem,1.6vh,1.1rem)]"}`}>
+            {(phase === "setup" || phase === "ready") && <Sparkles />}
+            <h1 className={`font-black leading-[1.08] ${phase === "shooting" ? "text-[clamp(1.5rem,3.4vw,2.6rem)]" : "text-[clamp(2.3rem,5.8vw,4.8rem)]"}`}
+              style={{ color: "var(--text)", textShadow: "0 1px 0 rgb(255 255 255 / .5)" }}>{config.event_title}</h1>
+            {config.event_subtitle && phase !== "shooting" && (
+              <p className="mt-1 text-[clamp(1.05rem,2.1vw,1.6rem)] font-semibold" style={{ color: "var(--ink)" }}>{config.event_subtitle}</p>
+            )}
+          </div>
         </header>
       )}
 
       {phase === "setup" && (
-        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-6 p-8 text-center">
-          <Camera className="animate-floaty size-20" style={{ color: "var(--accent)" }} />
-          <button onClick={activate} className="btn btn-accent px-10 py-6 text-3xl">הפעלת העמדה</button>
-          <p className="max-w-md opacity-70">לחיצה אחת מאפשרת מצלמה, צלילים ומסך מלא. אחר כך אפשר לצלם במגע, בשלט Bluetooth או מהטלפון בכתובת <b dir="ltr">/remote</b></p>
+        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-7 p-8 pt-40 text-center">
+          <div className="relative flex size-28 items-center justify-center rounded-full" style={{ background: "var(--accent-soft)" }}>
+            <span aria-hidden className="animate-ring absolute inset-0 rounded-full" style={{ boxShadow: "0 0 0 4px var(--accent)" }} />
+            <Camera className="size-14" style={{ color: "var(--accent-deep)" }} />
+          </div>
+          <button onClick={activate} className="btn btn-accent min-h-20 rounded-full px-14 text-[clamp(1.8rem,3.4vw,2.6rem)]">הפעלת העמדה</button>
+          <p className="max-w-lg text-lg leading-relaxed" style={{ color: "var(--ink)" }}>
+            לחיצה אחת מאפשרת מצלמה, צלילים ומסך מלא. אחר כך אפשר לצלם במגע, בשלט Bluetooth או מהטלפון בכתובת <b dir="ltr">/remote</b>
+          </p>
           {camError && <CamError msg={camError} onRetry={activate} />}
         </div>
       )}
 
       {phase === "ready" && (
-        <div className="absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-16"
-          style={{ background: "linear-gradient(to top, color-mix(in srgb, var(--bg) 90%, transparent), transparent)" }}>
+        <div className="absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-[clamp(.75rem,2vh,1.25rem)] pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-16">
           {camError && <CamError msg={camError} onRetry={() => { setCamError(null); startCamera(); }} />}
           {layouts.length > 1 ? (
             <>
-              <p className="animate-pop rounded-full px-5 py-1.5 text-[clamp(1.3rem,3vw,2rem)] font-black" style={{ background: "color-mix(in srgb, var(--banner) 85%, transparent)" }}>
+              <p className="glass animate-pop rounded-full px-8 py-2.5 text-[clamp(1.5rem,3.3vw,2.4rem)] font-black" style={{ color: "var(--ink)" }}>
                 איך מצטלמים? בחרו עיצוב 👇
               </p>
-              <div className="flex max-w-full items-end justify-center gap-5 overflow-x-auto px-6 py-4">
+              <div className="flex max-w-full items-end justify-center gap-[clamp(1rem,2.6vw,2.25rem)] overflow-x-auto px-8 pb-2 pt-7">
                 {layouts.map((l, i) => {
                   const t = resolveLayout(config, l);
                   const sel = i === choice;
+                  const Icon = LAYOUT_ICON[l];
                   return (
-                    <button key={l} onClick={() => { setChoice(i); runSession(l); }} onMouseEnter={() => setChoice(i)}
-                      className={`animate-pop flex shrink-0 flex-col items-center gap-2 rounded-3xl p-3 transition ${sel ? "scale-105" : "opacity-90"}`}
-                      style={{ background: "color-mix(in srgb, var(--banner) 92%, transparent)", boxShadow: sel ? "0 0 0 5px var(--accent), 0 20px 40px -12px rgba(0,0,0,.4)" : "0 10px 30px -12px rgba(0,0,0,.35)" }}>
-                      <div className="flex h-[clamp(7rem,20vh,12rem)] items-center">
+                    <button key={l} onClick={() => { setChoice(i); runSession(l); }} onMouseEnter={() => setChoice(i)} aria-pressed={sel}
+                      className={`animate-pop relative flex shrink-0 flex-col items-center gap-3 rounded-[2rem] p-4 pb-5 transition duration-300 ease-out ${sel ? "-translate-y-2 scale-[1.04]" : "scale-[.96] opacity-90"}`}
+                      style={{
+                        animationDelay: `${i * 70}ms`,
+                        background: "color-mix(in srgb, var(--banner) 94%, transparent)",
+                        boxShadow: sel
+                          ? "0 0 0 6px var(--accent), 0 0 0 14px color-mix(in srgb, var(--accent) 28%, transparent), 0 30px 60px -18px rgb(0 0 0 / .55)"
+                          : "0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent), 0 14px 34px -14px rgb(0 0 0 / .45)",
+                      }}>
+                      {sel && (
+                        <span className="btn-accent absolute -top-5 left-1/2 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full px-4 py-1 text-base font-black">
+                          <Check className="size-4" strokeWidth={3} /> נבחר
+                        </span>
+                      )}
+                      <div className="flex h-[clamp(8.5rem,25vh,14rem)] items-center">
                         <div className="h-full" style={{ aspectRatio: t.aspect_ratio.replace(":", "/") }}>
-                          <CompositionCanvas config={t} className="!rounded-lg !shadow-md" />
+                          <CompositionCanvas config={t} className="!rounded-xl !shadow-md" />
                         </div>
                       </div>
-                      <span className="text-[clamp(1.1rem,2.2vw,1.6rem)] font-black">{layoutLabel(l)}</span>
-                      <span className="-mt-1.5 text-sm opacity-70">{shotCount(l) === 1 ? "צילום אחד" : `${shotCount(l)} צילומים`}</span>
+                      <span className="flex items-center gap-2.5">
+                        <span className="flex size-[clamp(2.4rem,4.4vw,3rem)] items-center justify-center rounded-full"
+                          style={{ background: sel ? "var(--accent)" : "var(--accent-soft)", color: sel ? "#fff" : "var(--accent-deep)" }}>
+                          <Icon className="size-[55%]" />
+                        </span>
+                        <span className="text-[clamp(1.35rem,2.6vw,2rem)] font-black leading-none" style={{ color: "var(--ink)" }}>{layoutLabel(l)}</span>
+                      </span>
+                      <span className="-mt-1 text-[clamp(.95rem,1.6vw,1.15rem)] font-semibold" style={{ color: "var(--ink)", opacity: .75 }}>
+                        {shotCount(l) === 1 ? "צילום אחד" : `${shotCount(l)} צילומים`}
+                      </span>
                     </button>
                   );
                 })}
               </div>
-              <p className="text-sm opacity-70">לחצו על עיצוב כדי להתחיל · בשלט: ⬆️ מחליף עיצוב, ⬇️ מתחיל</p>
+              <p className="glass rounded-full px-5 py-1.5 text-[clamp(.9rem,1.5vw,1.05rem)] font-medium" style={{ color: "var(--ink)" }}>
+                לחצו על עיצוב כדי להתחיל · בשלט: ⬆️ מחליף עיצוב, ⬇️ מתחיל
+              </p>
             </>
           ) : (
             <>
-              <button onClick={() => runSession()} className="btn btn-accent animate-pop rounded-full px-12 py-7 text-[clamp(1.8rem,4vw,2.8rem)] shadow-2xl">
-                התחילו להצטלם 📸
-              </button>
-              <p className="text-lg font-medium opacity-80">
-                {n === 1 ? "צילום אחד" : `${n} צילומים ברצף`} · ספירה של {config.countdown_seconds} שניות לפני כל אחד
-              </p>
+              <div className="relative mb-2">
+                <span aria-hidden className="animate-ring absolute inset-0 rounded-full" style={{ boxShadow: "0 0 0 5px var(--accent)" }} />
+                <span aria-hidden className="animate-ring absolute inset-0 rounded-full [animation-delay:1.3s]" style={{ boxShadow: "0 0 0 5px var(--accent)" }} />
+                <button onClick={() => runSession()}
+                  className="btn btn-accent animate-breathe relative min-h-24 gap-4 rounded-full px-[clamp(2.5rem,6vw,4.5rem)] py-6 text-[clamp(2rem,4.6vw,3.4rem)] shadow-2xl">
+                  <Camera className="size-[1.05em]" strokeWidth={2.25} /> התחילו להצטלם
+                </button>
+              </div>
+              <HowItWorks shots={n} seconds={config.countdown_seconds} />
             </>
           )}
         </div>
@@ -431,30 +475,43 @@ export default function BoothPage() {
 
       {phase === "shooting" && (
         <>
-          <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 p-6 text-center">
-            <p key={`p${shotIdx}`} className="animate-pop rounded-3xl px-8 py-4 text-[clamp(2rem,5.5vw,4.5rem)] font-black leading-tight shadow-xl"
-              style={{ background: "color-mix(in srgb, var(--banner) 88%, transparent)" }}>
-              {config.prompts[shotIdx] || "חייכו! 📸"}
-            </p>
-            {count !== null && (
-              <span key={`c${shotIdx}-${count}`} className="animate-count text-[clamp(8rem,28vw,20rem)] font-black leading-none text-white"
-                style={{ textShadow: "0 6px 40px rgba(0,0,0,.45)", WebkitTextStroke: "6px var(--accent)" }}>{count}</span>
-            )}
-            <p className="mt-2 rounded-full bg-black/35 px-4 py-1 text-lg font-bold text-white">צילום {shotIdx + 1} מתוך {n}</p>
+          <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 p-6 pt-28 text-center">
+            <div key={`p${shotIdx}`} className="glass animate-pop flex flex-col items-center gap-1 rounded-[2rem] px-[clamp(1.5rem,4vw,3rem)] py-[clamp(.75rem,2vh,1.25rem)]">
+              <span className="text-[clamp(1rem,1.8vw,1.3rem)] font-bold" style={{ color: "var(--ink)" }}>צילום {shotIdx + 1} מתוך {n}</span>
+              <p className="text-[clamp(2.2rem,5.6vw,4.6rem)] font-black leading-tight" style={{ color: "var(--text)" }}>
+                {config.prompts[shotIdx] || "חייכו! 📸"}
+              </p>
+            </div>
+            <div className="relative flex size-[clamp(12rem,36vh,18rem)] items-center justify-center">
+              {count !== null && (
+                <>
+                  <svg key={`r${shotIdx}-${count}`} viewBox="0 0 100 100" aria-hidden className="absolute inset-0 size-full -rotate-90 drop-shadow-lg">
+                    <circle cx="50" cy="50" r="46" strokeWidth="5" style={{ fill: "rgb(0 0 0 / .18)", stroke: "rgb(255 255 255 / .5)" }} />
+                    <circle cx="50" cy="50" r="46" fill="none" strokeWidth="5" strokeLinecap="round" style={{ stroke: "var(--accent)" }}
+                      pathLength={100} strokeDasharray="100" className="animate-deplete" />
+                  </svg>
+                  <span key={`c${shotIdx}-${count}`} className="animate-count relative text-[clamp(8rem,27vh,13.5rem)] font-black leading-none text-white"
+                    style={{ textShadow: "0 6px 40px rgba(0,0,0,.45)", WebkitTextStroke: "5px var(--accent)" }}>{count}</span>
+                </>
+              )}
+            </div>
           </div>
           <ThumbStrip n={n} thumbs={thumbs} active={shotIdx} />
         </>
       )}
 
       {phase === "processing" && (
-        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-8 p-6 text-center">
-          <Loader2 className="size-16 animate-spin" style={{ color: "var(--accent)" }} />
-          <p className="text-[clamp(1.6rem,4vw,3rem)] font-bold">מכינים את התמונה שלכם… ✨</p>
-          <div className="flex gap-3">
+        <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-10 p-6 pt-32 text-center">
+          <div className="flex items-center justify-center">
             {thumbs.map((t, i) => (
               // eslint-disable-next-line @next/next/no-img-element
-              <img key={i} src={t} alt="" className="animate-pop h-24 rounded-xl shadow-lg" />
+              <img key={i} src={t} alt="" className="animate-pop -mx-4 h-[clamp(6rem,17vh,9.5rem)] rounded-md border-[6px] border-white shadow-xl first:mx-0"
+                style={{ transform: `rotate(${(i - (thumbs.length - 1) / 2) * 7}deg)`, animationDelay: `${i * 90}ms` }} />
             ))}
+          </div>
+          <div className="glass flex items-center gap-4 rounded-full px-8 py-4">
+            <Loader2 className="size-10 animate-spin" style={{ color: "var(--accent)" }} />
+            <p className="text-[clamp(1.6rem,3.6vw,2.8rem)] font-black" style={{ color: "var(--ink)" }}>מכינים את התמונה שלכם… ✨</p>
           </div>
         </div>
       )}
@@ -471,30 +528,102 @@ export default function BoothPage() {
   );
 }
 
+/** Icon per design for the picker cards. */
+const LAYOUT_ICON: Record<LayoutMode, LucideIcon> = {
+  single: ImageIcon,
+  polaroid: SquareUser,
+  strip_3: GalleryVertical,
+  collage_2x2: LayoutGrid,
+};
+
+/** A few twinkling sparkles around the title (decoration only). */
+function Sparkles() {
+  const spots = [
+    { c: "-right-6 -top-3", s: "1.6rem", d: "0s" },
+    { c: "-left-7 top-1/3", s: "1.2rem", d: ".8s" },
+    { c: "-right-9 bottom-0", s: "1rem", d: "1.6s" },
+    { c: "-left-3 -top-4", s: ".9rem", d: "2.2s" },
+  ];
+  return (
+    <>
+      {spots.map((p, i) => (
+        <span key={i} aria-hidden className={`animate-twinkle absolute ${p.c}`} style={{ color: "var(--accent)", fontSize: p.s, animationDelay: p.d }}>✦</span>
+      ))}
+    </>
+  );
+}
+
+/** Three-step "how it works" strip; the highlighted step cycles slowly as an attract loop. */
+function HowItWorks({ shots, seconds }: { shots: number; seconds: number }) {
+  const [step, setStep] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setStep((s) => (s + 1) % 3), 2400);
+    return () => clearInterval(t);
+  }, []);
+  const steps = [
+    { Icon: Hand, title: "לוחצים", sub: "על הכפתור או בשלט" },
+    { Icon: Smile, title: "מחייכים", sub: `${shots === 1 ? "צילום אחד" : `${shots} צילומים`} · ${seconds} שניות ספירה` },
+    { Icon: QrCode, title: "סורקים", sub: "ולוקחים לטלפון" },
+  ];
+  return (
+    <ol className="glass flex items-stretch gap-1 rounded-[1.75rem] p-1.5">
+      {steps.map(({ Icon, title, sub }, i) => {
+        const on = i === step;
+        return (
+          <li key={title} className="flex items-center gap-3 rounded-[1.4rem] px-4 py-2.5 transition-colors duration-500"
+            style={{ background: on ? "color-mix(in srgb, var(--accent) 22%, var(--banner))" : "transparent" }}>
+            <span className="flex size-11 shrink-0 items-center justify-center rounded-full transition-colors duration-500"
+              style={{ background: on ? "var(--accent)" : "var(--accent-soft)", color: on ? "#fff" : "var(--accent-deep)" }}>
+              <Icon className="size-6" />
+            </span>
+            <span className="text-right leading-tight">
+              <b className="block text-[clamp(1.1rem,2vw,1.4rem)] font-black" style={{ color: "var(--ink)" }}>{i + 1}. {title}</b>
+              <span className="text-sm font-medium" style={{ color: "var(--ink)", opacity: .75 }}>{sub}</span>
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
 function ThumbStrip({ n, thumbs, active }: { n: number; thumbs: string[]; active: number }) {
   return (
-    <div className="absolute inset-x-0 bottom-0 z-10 flex justify-center gap-3 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-      {Array.from({ length: n }).map((_, i) => (
-        <div key={i} className={`relative h-[clamp(4rem,11vh,7rem)] aspect-[4/3] overflow-hidden rounded-xl border-4 shadow-lg transition ${i === active && !thumbs[i] ? "scale-110" : ""}`}
-          style={{ borderColor: i === active && !thumbs[i] ? "var(--accent)" : "color-mix(in srgb, var(--banner) 80%, transparent)", background: "color-mix(in srgb, var(--banner) 55%, transparent)" }}>
-          {thumbs[i] ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={thumbs[i]} alt="" className="animate-pop size-full object-cover" />
-          ) : (
-            <span className="flex size-full items-center justify-center text-2xl font-black opacity-60">{i + 1}</span>
-          )}
-        </div>
-      ))}
+    <div className="absolute inset-x-0 bottom-0 z-10 flex justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+      <div className="glass flex gap-3 rounded-[1.75rem] p-2.5">
+        {Array.from({ length: n }).map((_, i) => {
+          const now = i === active && !thumbs[i];
+          return (
+            <div key={i} className={`relative aspect-[4/3] h-[clamp(4.25rem,11vh,7rem)] overflow-hidden rounded-2xl transition duration-300 ${now ? "scale-105" : ""}`}
+              style={{
+                background: "color-mix(in srgb, var(--banner) 60%, transparent)",
+                boxShadow: now ? "0 0 0 4px var(--accent), 0 8px 20px -8px rgb(0 0 0 / .5)" : "inset 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent)",
+              }}>
+              {thumbs[i] ? (
+                <>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={thumbs[i]} alt="" className="animate-pop size-full object-cover" />
+                  <span className="absolute bottom-1 left-1 flex size-6 items-center justify-center rounded-full text-white shadow" style={{ background: "var(--accent)" }}>
+                    <Check className="size-4" strokeWidth={3} />
+                  </span>
+                </>
+              ) : (
+                <span className="flex size-full items-center justify-center text-3xl font-black" style={{ color: "var(--ink)", opacity: now ? .9 : .45 }}>{i + 1}</span>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
 
 function CamError({ msg, onRetry }: { msg: string; onRetry: () => void }) {
   return (
-    <div className="flex max-w-md items-center gap-3 rounded-2xl bg-rose-50 px-4 py-3 text-right text-sm text-rose-700 shadow">
+    <div className="flex max-w-md items-center gap-3 rounded-2xl bg-rose-50 px-4 py-3 text-right text-sm text-rose-700 shadow-lg">
       <AlertTriangle className="size-5 shrink-0" />
       <span className="flex-1">{msg}</span>
-      <button onClick={onRetry} className="rounded-lg bg-rose-600 p-2 text-white" aria-label="נסו שוב" title="נסו שוב"><RefreshCw className="size-4" /></button>
+      <button onClick={onRetry} className="rounded-xl bg-rose-600 p-3 text-white" aria-label="נסו שוב" title="נסו שוב"><RefreshCw className="size-5" /></button>
     </div>
   );
 }
@@ -539,24 +668,33 @@ function DoneScreen({ config, result, onReset, onRetryUpload }: {
   const showLive = polaroid && msg.trim().length > 0;
 
   return (
-    <div className="absolute inset-0 z-10 grid grid-cols-1 items-center gap-6 overflow-y-auto p-6 md:grid-cols-[1.5fr_1fr]">
-      <div className="flex min-h-0 items-center justify-center md:h-full">
+    <div className="absolute inset-0 z-10 grid grid-cols-1 items-center gap-[clamp(1.25rem,3vw,2.5rem)] overflow-y-auto p-[clamp(1rem,3vw,2.5rem)] md:grid-cols-[1.45fr_1fr]">
+      <div className="relative flex min-h-0 items-center justify-center md:h-full">
         {showLive ? (
           // live preview: the blessing is written on the polaroid while typing
-          <div className="max-h-[45vh] md:max-h-full" style={{ aspectRatio: result.template.aspect_ratio.replace(":", "/"), height: "min(100%, 80vh)" }}>
-            <CompositionCanvas config={result.template} photos={result.shots} blessing={msg} className="!rounded-2xl !shadow-2xl" />
+          <div className="max-h-[45vh] md:max-h-full" style={{ aspectRatio: result.template.aspect_ratio.replace(":", "/"), height: "min(100%, 82vh)" }}>
+            <CompositionCanvas config={result.template} photos={result.shots} blessing={msg} className="!rounded-2xl !shadow-[0_30px_70px_-20px_rgb(0_0_0/.5)]" />
           </div>
         ) : (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={result.localUrl} alt="" className="animate-pop max-h-[45vh] max-w-full rounded-2xl object-contain shadow-2xl md:max-h-full" />
+          <img src={result.localUrl} alt="" className="animate-reveal max-h-[45vh] max-w-full rounded-2xl object-contain shadow-[0_30px_70px_-20px_rgb(0_0_0/.5)] ring-1 ring-black/5 md:max-h-[calc(100dvh-5rem)]" />
         )}
       </div>
-      <div className="flex flex-col items-center gap-4 text-center">
-        <h2 className="text-[clamp(1.6rem,3.5vw,2.6rem)] font-black leading-tight">{config.event_title}</h2>
 
-        <div className="animate-pop flex size-[252px] items-center justify-center rounded-3xl bg-white p-4 shadow-xl">
+      <div className="flex flex-col items-center gap-4 text-center">
+        <div className="animate-rise">
+          <p className="text-[clamp(1rem,1.7vw,1.25rem)] font-bold" style={{ color: "var(--ink)", opacity: .8 }}>{config.event_title}</p>
+          <h2 className="text-[clamp(2rem,4vw,3.1rem)] font-black leading-tight" style={{ color: "var(--text)" }}>התמונה מוכנה! 🎉</h2>
+        </div>
+
+        <div className="animate-pop relative flex size-[264px] items-center justify-center rounded-[1.75rem] bg-white p-4"
+          style={{ boxShadow: "0 0 0 4px color-mix(in srgb, var(--accent) 55%, transparent), 0 24px 50px -18px rgb(0 0 0 / .45)" }}>
+          {/* scanner-style corner brackets */}
+          {["right-2 top-2 border-r-4 border-t-4 rounded-tr-xl", "left-2 top-2 border-l-4 border-t-4 rounded-tl-xl", "right-2 bottom-2 border-r-4 border-b-4 rounded-br-xl", "left-2 bottom-2 border-l-4 border-b-4 rounded-bl-xl"].map((c) => (
+            <span key={c} aria-hidden className={`absolute size-7 ${c}`} style={{ borderColor: "var(--accent)" }} />
+          ))}
           {ready ? (
-            <QRCodeSVG value={url} size={220} level="M" marginSize={1} />
+            <QRCodeSVG value={url} size={216} level="M" marginSize={1} />
           ) : result.status === "failed" ? (
             <div className="flex flex-col items-center gap-3 text-sm text-rose-600">
               <AlertTriangle className="size-8" />
@@ -567,34 +705,45 @@ function DoneScreen({ config, result, onReset, onRetryUpload }: {
             <div className="flex flex-col items-center gap-3 text-slate-500"><Loader2 className="size-10 animate-spin" />מעלה את התמונה…</div>
           )}
         </div>
-        <p className="text-2xl font-black">{ready ? "סרקו וקחו את התמונה 📲" : "עוד שנייה…"}</p>
+        <p className="flex items-center gap-2 text-[clamp(1.4rem,2.5vw,1.9rem)] font-black" style={{ color: "var(--ink)" }}>
+          {ready ? "סרקו וקחו את התמונה 📲" : "עוד שנייה…"}
+        </p>
 
         {sent ? (
-          <p className="flex items-center gap-2 rounded-2xl px-4 py-3 font-bold" style={{ background: "var(--banner)" }}>
+          <p className="animate-pop flex items-center gap-2 rounded-2xl px-5 py-3.5 text-lg font-bold" style={{ background: "var(--accent-soft)", color: "var(--ink)" }}>
             <Check className="size-5" /> {polaroid ? "הברכה נכתבה על הפולארויד! 💖" : "הברכה נוספה לאלבום, תודה! 💖"}
           </p>
         ) : (
-          <div className="w-full max-w-sm space-y-1.5">
+          <div className="w-full max-w-md space-y-2 rounded-3xl p-3" style={{ background: "color-mix(in srgb, var(--banner) 75%, transparent)", boxShadow: "inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent)" }}>
+            <p className="text-right text-base font-bold" style={{ color: "var(--ink)" }}>💌 {polaroid ? "רוצים לכתוב משהו על התמונה?" : "רוצים להשאיר ברכה?"}</p>
             <div className="flex gap-2">
               <input value={msg} maxLength={polaroid ? MAX_BLESSING : 280} disabled={!ready || sending}
                 placeholder={polaroid ? "כתבו ברכה על הפולארויד ✍️" : "כתבו ברכה קצרה לאמה 💌"}
                 onFocus={bump} onChange={(e) => { setMsg(e.target.value); bump(); }}
                 onKeyDown={(e) => e.key === "Enter" && sendBlessing()}
-                className="min-w-0 flex-1 rounded-2xl border-2 bg-white/90 px-4 py-3 text-lg text-slate-800 outline-none disabled:opacity-50"
+                className="h-16 min-w-0 flex-1 rounded-2xl border-2 bg-white px-4 text-xl text-slate-800 outline-none transition focus:shadow-[0_0_0_4px_color-mix(in_srgb,var(--accent)_30%,transparent)] disabled:opacity-50"
                 style={{ borderColor: "var(--accent)", fontFamily: `"${config.blessing_font}", cursive` }} />
-              <button onClick={sendBlessing} disabled={sending || !msg.trim() || !ready} className="btn btn-accent px-4" aria-label="שליחת הברכה">
-                {sending ? <Loader2 className="size-5 animate-spin" /> : <Send className="size-5 -scale-x-100" />}
+              <button onClick={sendBlessing} disabled={sending || !msg.trim() || !ready} className="btn btn-accent size-16 shrink-0 p-0" aria-label="שליחת הברכה">
+                {sending ? <Loader2 className="size-6 animate-spin" /> : <Send className="size-6 -scale-x-100" />}
               </button>
             </div>
             {err && <p className="text-sm text-rose-600">{err}</p>}
-            {!err && <p className="text-xs opacity-60">{polaroid ? "אפשר גם אחר כך מהטלפון, בסריקת הקוד" : "הברכה תופיע לצד התמונה בספר האלבום"}</p>}
+            {!err && <p className="text-sm" style={{ color: "var(--ink)", opacity: .7 }}>{polaroid ? "אפשר גם אחר כך מהטלפון, בסריקת הקוד" : "הברכה תופיע לצד התמונה בספר האלבום"}</p>}
           </div>
         )}
 
         {ready && (
-          <button onClick={onReset} className="mt-2 text-sm opacity-70">
-            חוזרים למצלמה בעוד <b className="tabular-nums">{left}</b> שניות · לחצו לצילום הבא
-          </button>
+          <div className="flex w-full max-w-md flex-col items-center gap-2">
+            <button onClick={onReset} className="btn btn-ghost min-h-14 w-full text-lg">
+              לצילום הבא <ArrowLeft className="size-5" />
+            </button>
+            <div className="flex w-full items-center gap-3 text-sm" style={{ color: "var(--ink)" }}>
+              <span className="h-1.5 flex-1 overflow-hidden rounded-full" style={{ background: "var(--accent-soft)" }}>
+                <span className="block h-full rounded-full transition-[width] duration-1000 ease-linear" style={{ width: `${Math.max(0, Math.min(100, (left / seconds) * 100))}%`, background: "var(--accent)" }} />
+              </span>
+              <span className="whitespace-nowrap opacity-75">חוזרים למצלמה בעוד <b className="tabular-nums">{left}</b> שניות</span>
+            </div>
+          </div>
         )}
       </div>
     </div>

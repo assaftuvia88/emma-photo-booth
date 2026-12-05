@@ -29,13 +29,27 @@ function useViewport() {
 
 const Paper = ({ children, w, h, side }: { children?: ReactNode; w: number; h: number; side?: "left" | "right" | "single" }) => (
   // page content reads RTL again (the surrounding stage is dir="ltr", see Book below); the spine shading uses physical left/right
-  <div className="relative overflow-hidden bg-[#fffdf8]" dir="rtl" style={{ width: w, height: h, containerType: "inline-size" }}>
+  <div className="paper relative overflow-hidden" dir="rtl" style={{ width: w, height: h, containerType: "inline-size" }}>
     {children}
-    {/* soft shading toward the spine */}
-    {side === "left" && <div className="pointer-events-none absolute inset-y-0 right-0 w-[12%] bg-gradient-to-l from-black/15 to-transparent" />}
-    {side === "right" && <div className="pointer-events-none absolute inset-y-0 left-0 w-[12%] bg-gradient-to-r from-black/15 to-transparent" />}
+    {/* shading toward the spine: a deep gutter, a soft fall-off and a thin crease highlight */}
+    {side === "left" && (
+      <>
+        <div className="pointer-events-none absolute inset-y-0 right-0 w-[14%] bg-gradient-to-l from-black/25 via-black/[.06] to-transparent" />
+        <div className="pointer-events-none absolute inset-y-0 right-[1.5%] w-px bg-white/40" />
+      </>
+    )}
+    {side === "right" && (
+      <>
+        <div className="pointer-events-none absolute inset-y-0 left-0 w-[14%] bg-gradient-to-r from-black/25 via-black/[.06] to-transparent" />
+        <div className="pointer-events-none absolute inset-y-0 left-[1.5%] w-px bg-white/40" />
+      </>
+    )}
   </div>
 );
+
+/** Stacked page edges (book "thickness") on the outer side of a page, plus the shadow on the table. */
+const EDGES_LEFT = "-1px 1px 0 #efe6d4, -2px 2px 0 #fbf6ea, -3px 3px 0 #e7dcc6, -4px 4px 0 #faf4e6, -5px 5px 0 #e2d5bd, 0 30px 60px -22px rgba(0,0,0,.55)";
+const EDGES_RIGHT = "1px 1px 0 #efe6d4, 2px 2px 0 #fbf6ea, 3px 3px 0 #e7dcc6, 4px 4px 0 #faf4e6, 5px 5px 0 #e2d5bd, 0 30px 60px -22px rgba(0,0,0,.55)";
 
 export default function Book({ pages, controlsColor = "currentColor", reserveTop = 150 }: {
   pages: ReactNode[]; controlsColor?: string; reserveTop?: number;
@@ -140,7 +154,7 @@ export default function Book({ pages, controlsColor = "currentColor", reserveTop
     // direction, and the tap zones/controls whose order already encodes the Hebrew reading direction
     // (next = ← on the left). Inheriting RTL would mirror flex order and flip the book backwards.
     // Page content is RTL again: <Paper> sets dir="rtl", and so does the page label below.
-    <div className="flex flex-col items-center gap-4" dir="ltr">
+    <div className="flex flex-col items-center gap-5" dir="ltr">
       <div
         className="relative select-none"
         style={{ width: spread ? pageW * 2 : pageW, height: pageH, perspective: pageW * 4, transform: `translateX(${shift}px)`, transition: `transform ${FLIP_MS}ms ease` }}
@@ -149,15 +163,15 @@ export default function Book({ pages, controlsColor = "currentColor", reserveTop
         {/* static pages */}
         {spread ? (
           <>
-            <div className="absolute left-0 top-0 shadow-[0_20px_50px_-15px_rgba(0,0,0,.45)]" style={{ visibility: leftNode ? "visible" : "hidden" }}>
+            <div className="absolute left-0 top-0" style={{ visibility: leftNode ? "visible" : "hidden", boxShadow: EDGES_LEFT }}>
               <Paper w={pageW} h={pageH} side="left">{leftNode}</Paper>
             </div>
-            <div className="absolute top-0 shadow-[0_20px_50px_-15px_rgba(0,0,0,.45)]" style={{ left: pageW, visibility: rightNode ? "visible" : "hidden" }}>
+            <div className="absolute top-0" style={{ left: pageW, visibility: rightNode ? "visible" : "hidden", boxShadow: EDGES_RIGHT }}>
               <Paper w={pageW} h={pageH} side="right">{rightNode}</Paper>
             </div>
           </>
         ) : (
-          <div className="absolute inset-0 shadow-[0_20px_50px_-15px_rgba(0,0,0,.45)]">
+          <div className="absolute inset-0" style={{ boxShadow: EDGES_LEFT }}>
             <Paper w={pageW} h={pageH}>{singleNode}</Paper>
           </div>
         )}
@@ -182,12 +196,13 @@ export default function Book({ pages, controlsColor = "currentColor", reserveTop
       </div>
 
       {/* controls (visual order matches RTL reading) */}
-      <div className="flex items-center gap-2" style={{ color: controlsColor }}>
-        <button onClick={() => jump(K)} disabled={pos === K} className="rounded-full p-2 hover:bg-black/5 disabled:opacity-30" title="לסוף — התמונות האחרונות" aria-label="לסוף — התמונות האחרונות"><ChevronsLeft className="size-5" /></button>
-        <button onClick={() => turn(1)} disabled={pos === K} className="rounded-full bg-black/5 p-3 hover:bg-black/10 disabled:opacity-30" title="הבא" aria-label="הבא"><ChevronLeft className="size-6" /></button>
-        <span className="min-w-40 text-center text-sm font-medium" dir="rtl">{label}</span>
-        <button onClick={() => turn(-1)} disabled={pos === 0} className="rounded-full bg-black/5 p-3 hover:bg-black/10 disabled:opacity-30" title="הקודם" aria-label="הקודם"><ChevronRight className="size-6" /></button>
-        <button onClick={() => jump(0)} disabled={pos === 0} className="rounded-full p-2 hover:bg-black/5 disabled:opacity-30" title="לכריכה" aria-label="לכריכה"><ChevronsRight className="size-5" /></button>
+      <div className="flex items-center gap-1.5 rounded-full p-1.5 shadow-[0_10px_30px_-14px_rgba(0,0,0,.45)]"
+        style={{ color: controlsColor, background: "color-mix(in srgb, var(--banner, #fff) 88%, transparent)", border: "1px solid color-mix(in srgb, var(--accent, #999) 30%, transparent)" }}>
+        <button onClick={() => jump(K)} disabled={pos === K} className="rounded-full p-2.5 transition hover:bg-black/5 disabled:opacity-25" title="לסוף — התמונות האחרונות" aria-label="לסוף — התמונות האחרונות"><ChevronsLeft className="size-5" /></button>
+        <button onClick={() => turn(1)} disabled={pos === K} className="rounded-full p-3 text-white shadow-md transition active:scale-95 disabled:opacity-30 disabled:shadow-none" style={{ background: "var(--accent, #888)" }} title="הבא" aria-label="הבא"><ChevronLeft className="size-6" /></button>
+        <span className="min-w-40 px-2 text-center text-sm font-bold tabular-nums" dir="rtl">{label}</span>
+        <button onClick={() => turn(-1)} disabled={pos === 0} className="rounded-full p-3 transition hover:bg-black/5 disabled:opacity-25" style={{ boxShadow: "inset 0 0 0 2px color-mix(in srgb, currentColor 25%, transparent)" }} title="הקודם" aria-label="הקודם"><ChevronRight className="size-6" /></button>
+        <button onClick={() => jump(0)} disabled={pos === 0} className="rounded-full p-2.5 transition hover:bg-black/5 disabled:opacity-25" title="לכריכה" aria-label="לכריכה"><ChevronsRight className="size-5" /></button>
       </div>
     </div>
   );
