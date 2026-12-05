@@ -1,7 +1,7 @@
 # ARCHITECTURE — Emma's iPad Photo Booth & Event Album
 
 > Owner: **architect** agent. Single source of truth for `frontend-canvas`, `supabase-security` and `verifier`.
-> Status: **gap analysis of an existing, working app** (`web/`, `supabase/migrations/0001_photo_booth.sql`,
+> Status: **gap analysis of an existing, working app** (`web/`, `supabase/schema.sql`,
 > branch `feature/ecc-agent-harness`). Prefer precise fixes over rewrites. Contracts below describe the code
 > **as it is**. Do not rename them unless a gap item says so.
 
@@ -63,7 +63,7 @@ Key facts:
 
 ## 2. Database schema
 
-Target file: **`supabase/schema.sql`** (currently `supabase/migrations/0001_photo_booth.sql`, see gap G1). One idempotent file:
+File: **`supabase/schema.sql`** (moved from the old migrations folder in G1). One idempotent file:
 `create … if not exists`, `add column if not exists`, `drop policy if exists` + `create policy`, `on conflict do nothing`.
 
 ### 2.1 `public.booth_config`: single row, Realtime, public read
@@ -154,7 +154,7 @@ Realtime publication `supabase_realtime` contains `booth_config` and `photo_sess
 CLAUDE.md                         binding rules for all agents
 README.md                         setup guide → must become Hebrew (G9)
 docs/ARCHITECTURE.md              this file
-supabase/schema.sql               ← target location (G1); today: supabase/migrations/0001_photo_booth.sql
+supabase/schema.sql               the single idempotent SQL file (G1 done)
 web/
   package.json                    deps: supabase-js, gifenc, jszip, lucide-react, next, qrcode.react, react, react-dom
   tsconfig.json                   strict: true, paths @/* → ./*
@@ -354,9 +354,9 @@ findings in their files) → **G9** → **G10** (verifier, last).
 ---
 
 **G1 · `supabase-security` · Move the SQL to `supabase/schema.sql`**
-- Files: `supabase/migrations/0001_photo_booth.sql` → `git mv` to `supabase/schema.sql` (delete the `migrations/` dir);
+- Files: the old migration file → `git mv` to `supabase/schema.sql` (delete the old migrations dir);
   update the header comment; update references in `README.md` (also rewritten in G9) and any code comments.
-- Acceptance: `ls supabase` → only `schema.sql`; `grep -rn "0001_photo_booth\|migrations/" --exclude-dir=node_modules .` → no hits
+- Acceptance: `ls supabase` → only `schema.sql`; grep for the old file name / migrations folder → no hits
   outside git history; file applies **twice** to a scratch Postgres with stub `anon`/`authenticated` roles, stub `storage` schema and
   `supabase_realtime` publication (`psql` is available at `/usr/bin/psql`), with no errors.
 

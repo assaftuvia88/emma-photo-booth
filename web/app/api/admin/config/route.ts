@@ -13,14 +13,32 @@ const int = (v: unknown, min: number, max: number) =>
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : undefined);
 const color = (v: unknown) => (typeof v === "string" && HEX.test(v) ? v : undefined);
 
-const url = (v: unknown) => (v === null ? null : typeof v === "string" && /^https:\/\//.test(v) ? v.slice(0, 500) : undefined);
+const PIN = /^\d{4,12}$/;
+
+/**
+ * Admin-supplied image URLs must live in this project's own public bucket (overlays/ or covers/),
+ * i.e. files uploaded through /api/admin/upload. A foreign host without CORS would taint the booth
+ * canvas and make every session fail. Returns the URL, null (cleared) or undefined (rejected → field left unchanged).
+ */
+function bucketUrl(folder: "overlays" | "covers") {
+  return (v: unknown): string | null | undefined => {
+    if (v === null) return null;
+    const base = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/+$/, "");
+    if (typeof v !== "string" || !base || v.length > 500) return undefined;
+    const prefix = `${base}/storage/v1/object/public/booth-media/${folder}/`;
+    if (!v.startsWith(prefix)) return undefined;
+    return /^[A-Za-z0-9._-]+$/.test(v.slice(prefix.length)) ? v : undefined;
+  };
+}
+const overlayUrl = bucketUrl("overlays");
+const coverUrl = bucketUrl("covers");
 
 /** Visual fields only (used for the base config and for every per-design template). */
 function sanitizeTemplate(c: Record<string, unknown>) {
   const out: Record<string, unknown> = {
     aspect_ratio: oneOf(c.aspect_ratio, ASPECT_OPTIONS.map((o) => o.value)),
     frame_style: oneOf(c.frame_style, FRAME_OPTIONS.map((o) => o.value)),
-    custom_overlay_url: url(c.custom_overlay_url),
+    custom_overlay_url: overlayUrl(c.custom_overlay_url),
     bg_color: color(c.bg_color),
     accent_color: color(c.accent_color),
     banner_bg_color: color(c.banner_bg_color),
@@ -41,7 +59,7 @@ function sanitizeCover(v: unknown) {
     style: oneOf(c.style, COVER_STYLES.map((o) => o.value)) ?? DEFAULT_COVER.style,
     title: str(c.title, 120) ?? "",
     subtitle: str(c.subtitle, 160) ?? "",
-    image_url: url(c.image_url) ?? null,
+    image_url: coverUrl(c.image_url) ?? null,
     bg_color: color(c.bg_color) ?? DEFAULT_COVER.bg_color,
     text_color: color(c.text_color) ?? DEFAULT_COVER.text_color,
     accent_color: color(c.accent_color) ?? DEFAULT_COVER.accent_color,
@@ -83,8 +101,8 @@ function sanitize(c: Record<string, unknown>) {
     out.layout_templates = t;
   }
   if (c.album_cover !== undefined) out.album_cover = sanitizeCover(c.album_cover);
-  if (c.custom_overlay_url === null || (typeof c.custom_overlay_url === "string" && /^https:\/\//.test(c.custom_overlay_url)))
-    out.custom_overlay_url = c.custom_overlay_url;
+  const overlay = overlayUrl(c.custom_overlay_url);
+  if (overlay !== undefined) out.custom_overlay_url = overlay;
   if (Array.isArray(c.prompts)) out.prompts = c.prompts.slice(0, 4).map((p) => String(p ?? "").slice(0, 120));
   for (const k of Object.keys(out)) if (out[k] === undefined) delete out[k];
   return out;
@@ -96,17 +114,23 @@ export async function POST(req: Request) {
     if (!(await checkPin(body.pin))) return json({ error: "קוד שגוי" }, 401);
     const sb = supabaseAdmin();
 
-    if (body.config && typeof body.config === "object") {
-      const patch = sanitize(body.config);
-      const { data, error } = await sb.from("booth_config").update(patch).eq("id", 1).select("*").single();
-      if (error) return json({ error: error.message }, 400);
-      if (typeof body.new_pin === "string" && /^\d{4,12}$/.test(body.new_pin)) {
-        const r = await sb.from("booth_secrets").update({ admin_pin: body.new_pin }).eq("id", 1);
-        if (r.error) return json({ error: r.error.message }, 400);
-      }
-      return json({ ok: true, config: data });
+    if (!body.config || typeof body.config !== "object") return json({ error: "חסרות הגדרות לשמירה" }, 400);
+    // validate the new PIN BEFORE changing anything, so a bad PIN never half-applies the request
+    const rawPin: unknown = body.new_pin;
+    let newPin: string | null = null;
+    if (rawPin !== undefined && rawPin !== null && rawPin !== "") {
+      if (typeof rawPin !== "string" || !PIN.test(rawPin)) return json({ error: "קוד PIN חייב להכיל 4–12 ספרות" }, 400);
+      newPin = rawPin;
     }
-    return json({ error: "missing config" }, 400);
+
+    const patch = sanitize(body.config as Record<string, unknown>);
+    const { data, error } = await sb.from("booth_config").update(patch).eq("id", 1).select("*").single();
+    if (error) return json({ error: error.message }, 400);
+    if (newPin) {
+      const r = await sb.from("booth_secrets").update({ admin_pin: newPin }).eq("id", 1);
+      if (r.error) return json({ error: r.error.message }, 400);
+    }
+    return json({ ok: true, config: data });
   } catch (e) {
     return json({ error: (e as Error).message }, 500);
   }

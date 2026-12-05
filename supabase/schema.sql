@@ -1,6 +1,11 @@
 -- =====================================================================
 --  Digital Photo Booth & Event Album — iPad-native edition
---  Run once in Supabase → SQL Editor (or `supabase db push`).
+--  supabase/schema.sql — the ONE database file of this project.
+--
+--  Supabase → SQL Editor → paste the whole file → Run.
+--  Idempotent: safe to re-run at any time, and it upgrades every earlier
+--  version of this schema in place (Sony/printer edition, the old
+--  supabase/migrations file, a legacy booth_config.admin_pin column).
 -- =====================================================================
 
 -- ---------------------------------------------------------------------
@@ -75,7 +80,25 @@ insert into public.booth_config  (id) values (1) on conflict (id) do nothing;
 insert into public.booth_secrets (id) values (1) on conflict (id) do nothing;
 
 create or replace function public.touch_updated_at() returns trigger
-language plpgsql as $$ begin new.updated_at := now(); return new; end $$;
+language plpgsql set search_path = '' as $$ begin new.updated_at := now(); return new; end $$;
+
+-- Upgrade: very old installs kept the PIN in booth_config.admin_pin, which is public + broadcast
+-- over Realtime. Move a customised value into booth_secrets (only while booth_secrets still holds
+-- the default '1234', so a PIN changed later is never overwritten), then drop the public column.
+do $$
+begin
+  if exists (select 1 from information_schema.columns
+             where table_schema = 'public' and table_name = 'booth_config' and column_name = 'admin_pin') then
+    execute $q$
+      update public.booth_secrets s
+         set admin_pin = c.admin_pin::text
+        from public.booth_config c
+       where s.id = 1 and c.id = 1 and s.admin_pin = '1234'
+         and c.admin_pin is not null and c.admin_pin::text <> ''
+    $q$;
+    alter table public.booth_config drop column admin_pin;
+  end if;
+end $$;
 
 drop trigger if exists trg_booth_config_touch on public.booth_config;
 create trigger trg_booth_config_touch before update on public.booth_config
@@ -115,6 +138,47 @@ alter table public.photo_sessions add column if not exists blessing_image_url te
 
 create index if not exists photo_sessions_created_idx on public.photo_sessions (created_at desc);
 
+-- template snapshot: null or a small JSON object (it is written by anon, so cap its size).
+-- NOT VALID first so an odd legacy row can never break the upgrade; then validate when possible.
+alter table public.photo_sessions drop constraint if exists photo_sessions_template_check;
+alter table public.photo_sessions add constraint photo_sessions_template_check check (
+  template is null or (jsonb_typeof(template) = 'object' and pg_column_size(template) < 16384)) not valid;
+do $$
+begin
+  alter table public.photo_sessions validate constraint photo_sessions_template_check;
+exception when check_violation then
+  raise notice 'photo_sessions.template: legacy rows violate the size/type check; enforced for new rows only';
+end $$;
+
+-- ---------------------------------------------------------------------
+-- URL helpers for the RLS policies below.
+-- is_own_media(url, sid, file_re): true only for
+--   https://<host>/storage/v1/object/public/booth-media/sessions/<sid>/<file matching file_re>
+-- with an anchored regex (no LIKE wildcards, no query string, no other scheme/folder).
+-- sid is validated first so it can never inject regex syntax.
+-- The host is not pinned (SQL cannot know the project URL): accepted risk, see docs/ARCHITECTURE.md D5.
+-- ---------------------------------------------------------------------
+create or replace function public.is_own_media(url text, sid text, file_re text)
+returns boolean language sql immutable parallel safe set search_path = '' as $$
+  select coalesce(
+    sid ~ '^[A-Za-z0-9_-]{8}$'
+    and url ~ ('^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/storage/v1/object/public/booth-media/sessions/'
+               || sid || '/(' || file_re || ')$'),
+    false)
+$$;
+
+-- every element of raw_photo_urls must be a string URL of this session's own raw_[1-4].jpg
+create or replace function public.own_raw_urls(urls jsonb, sid text)
+returns boolean language sql immutable parallel safe set search_path = '' as $$
+  select case
+    when urls is null or jsonb_typeof(urls) <> 'array' then false
+    else not exists (
+      select 1 from jsonb_array_elements(urls) e
+       where jsonb_typeof(e) <> 'string'
+          or not public.is_own_media(e #>> '{}', sid, 'raw_[1-4]\.jpg'))
+  end
+$$;
+
 -- ---------------------------------------------------------------------
 -- 3. Row Level Security
 --    anon (iPad + guests): SELECT config/sessions, INSERT sessions,
@@ -139,23 +203,27 @@ create policy "guests may add blessing" on public.photo_sessions
   for update to anon, authenticated using (true)
   with check (
     blessing_image_url is null
-    or blessing_image_url like ('%/storage/v1/object/public/booth-media/sessions/' || id || '/blessing_%.jpg')
+    or public.is_own_media(blessing_image_url, id, 'blessing_[0-9]{10,14}\.jpg')
   );
 
--- the booth may only insert rows whose final image lives in its own sessions/<id>/ folder
+-- the booth may only insert rows whose media all live in the row's own sessions/<id>/ folder
 drop policy if exists "booth inserts sessions" on public.photo_sessions;
 create policy "booth inserts sessions" on public.photo_sessions
   for insert to anon, authenticated
   with check (
-    final_image_url like ('%/storage/v1/object/public/booth-media/sessions/' || id || '/final.jpg')
-    and (gif_url is null or gif_url like ('%/storage/v1/object/public/booth-media/sessions/' || id || '/anim.gif'))
+    public.is_own_media(final_image_url, id, 'final\.jpg')
+    and (gif_url is null or public.is_own_media(gif_url, id, 'anim\.gif'))
+    and public.own_raw_urls(raw_photo_urls, id)
     and guest_message is null
+    and blessing_image_url is null
+    and (template is null or (jsonb_typeof(template) = 'object' and pg_column_size(template) < 16384))
   );
 
--- column-level privileges
-revoke all on public.booth_secrets from anon, authenticated;
-revoke insert, update, delete on public.booth_config   from anon, authenticated;
-revoke insert, update, delete on public.photo_sessions from anon, authenticated;
+-- column-level privileges. Start from zero (Supabase's default privileges grant ALL, incl. TRUNCATE,
+-- which RLS does not cover), then grant back exactly what the browser needs.
+revoke all on public.booth_secrets  from anon, authenticated;
+revoke all on public.booth_config   from anon, authenticated;
+revoke all on public.photo_sessions from anon, authenticated;
 grant  select on public.booth_config, public.photo_sessions to anon, authenticated;
 grant  insert (id, final_image_url, gif_url, raw_photo_urls, layout_mode, template) on public.photo_sessions to anon, authenticated;
 grant  update (guest_message, blessing_image_url) on public.photo_sessions to anon, authenticated;
@@ -175,7 +243,7 @@ end $$;
 -- ---------------------------------------------------------------------
 -- 5. Public Storage bucket `booth-media`
 --    Read: public URLs. Write (anon): new files only, only these exact paths:
---      sessions/<8-char id>/final.jpg | anim.gif | raw_1..4.jpg
+--      sessions/<8-char id>/final.jpg | anim.gif | raw_1..4.jpg | blessing_<unix ms>.jpg
 --    No overwrite (no UPDATE policy) and no delete (admin deletes via service role).
 --    Custom PNG overlays and album cover images are uploaded by /api/admin/upload (service role).
 -- ---------------------------------------------------------------------

@@ -27,13 +27,18 @@ export async function DELETE(req: Request) {
   try {
     const { pin, id } = await req.json();
     if (!(await checkPin(pin))) return json({ error: "קוד שגוי" }, 401);
-    if (typeof id !== "string" || !ID.test(id)) return json({ error: "bad id" }, 400);
+    if (typeof id !== "string" || !ID.test(id)) return json({ error: "מזהה תמונה לא תקין" }, 400);
     const sb = supabaseAdmin();
     const folder = `sessions/${id}`;
-    const { data: files } = await sb.storage.from(BUCKET).list(folder, { limit: 100 });
-    if (files?.length) {
+    // Every blessing re-stamp adds a file, so page through the folder until it is empty.
+    // Files are removed as we go, so each round lists from offset 0 again.
+    for (let round = 0; round < 50; round++) {
+      const { data: files, error: listErr } = await sb.storage.from(BUCKET).list(folder, { limit: 1000 });
+      if (listErr) return json({ error: listErr.message }, 400);
+      if (!files?.length) break;
       const { error } = await sb.storage.from(BUCKET).remove(files.map((f) => `${folder}/${f.name}`));
       if (error) return json({ error: error.message }, 400);
+      if (files.length < 1000) break;
     }
     const { error } = await sb.from("photo_sessions").delete().eq("id", id);
     if (error) return json({ error: error.message }, 400);

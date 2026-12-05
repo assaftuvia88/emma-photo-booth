@@ -1,114 +1,160 @@
-# 📸 עמדת צילום ואלבום אירוע — iPad Edition
+<div dir="rtl">
 
-A Hebrew (RTL) digital photo booth that runs **entirely in iPad Safari**: the iPad's front camera shoots, the browser composes the collage and GIF, uploads them to Supabase, and shows guests a QR code to their personal page. No laptop, no external camera, no Python.
+# 📸 עמדת צילום ואלבום אירוע (גרסת iPad)
 
-```
-/booth      iPad kiosk: guest picks a design → live camera → countdown → capture → compose → upload → QR + blessing
-/remote     phone backup remote (Supabase Realtime Broadcast "trigger-shot", one button per design)
-/admin      PIN-protected: designs + live preview · album cover designer · gallery moderation / ZIP export
-/p/[id]     guest page from the QR: image / GIF / single shots, write a blessing, save to gallery, WhatsApp share
-/album      live flip-book album (Hebrew page-turn) with a custom cover, plus a grid view
-```
+עמדת צילום דיגיטלית בעברית שרצה **כולה בדפדפן Safari של האייפד**: המצלמה הקדמית מצלמת, הדפדפן מרכיב את הקולאז׳ ואת ה-GIF, מעלה הכול ל-Supabase ומציג לאורחים קוד QR לעמוד האישי שלהם. אין צורך במחשב, במצלמה חיצונית או בשרת משלכם: רק Next.js (כולל נתיבי API) ו-Supabase.
 
-## 1. Supabase (≈5 min)
+## מה יש באפליקציה
 
-1. Create a project at supabase.com.
-2. **SQL Editor** → paste and run `supabase/migrations/0001_photo_booth.sql`.
-   It creates the tables, RLS policies, Realtime publication and the public `booth-media` bucket. It's safe to re-run and also upgrades the earlier Sony/printer schema.
-3. **Change the admin PIN** (default `1234`):
-   ```sql
-   update booth_secrets set admin_pin = '8 digits you choose' where id = 1;
-   ```
-   (You can also change it later from /admin → ⚙️.)
-4. **Project Settings → API**: copy the Project URL, the anon/publishable key and the service_role/secret key.
-
-### Security model
-| Who | Can do |
+| נתיב | מה עושים בו |
 |---|---|
-| Browser (anon key) | read config + sessions; **insert** a session whose image URL points at its own `sessions/<id>/` folder; upload only `sessions/<id>/final.jpg · anim.gif · raw_1-4.jpg` (no overwrite, no delete); update **only** `guest_message` |
-| `/api/admin/*` (service key, server-side, after PIN check) | update `booth_config`, change PIN, upload PNG overlays, delete sessions + files |
+| `/booth` | עמדת הקיוסק באייפד: בחירת עיצוב ← מצלמה חיה ← ספירה לאחור ← צילום ← הרכבה ← העלאה ← QR + ברכה |
+| `/remote` | שלט רחוק בטלפון (Supabase Realtime Broadcast), כפתור לכל עיצוב + מצב העמדה בזמן אמת |
+| `/admin` | ניהול מוגן בקוד PIN: עיצוב ותבנית עם תצוגה מקדימה חיה · כריכת האלבום · ניהול תמונות והורדת ZIP |
+| `/p/[id]` | עמוד האורח מה-QR: תמונה / GIF / צילומים בודדים, כתיבת ברכה, שמירה לגלריה, שיתוף בוואטסאפ |
+| `/album` | אלבום חי: ספר מתדפדף בעברית עם כריכה מעוצבת, ותצוגת רשת עם תצוגה מוגדלת |
 
-The PIN lives in its own `booth_secrets` table rather than in `booth_config`. Everything in `booth_config` is readable with the public key and broadcast over Realtime, so a PIN there would be visible to any guest.
+## 1. הקמת Supabase (כ-5 דקות)
 
-## 2. Deploy the web app (Vercel)
+1. פותחים פרויקט חדש ב-[supabase.com](https://supabase.com).
+2. נכנסים ל-**SQL Editor**, מדביקים את **כל** התוכן של הקובץ `supabase/schema.sql` ולוחצים **Run**.
+   הקובץ יוצר את הטבלאות, את מדיניות ה-RLS, את פרסום ה-Realtime ואת ה-bucket הציבורי `booth-media`.
+   מותר להריץ אותו שוב בכל עת: הוא לא מוחק נתונים ומשדרג בעצמו גרסאות קודמות של הסכמה.
+3. **מחליפים את קוד ה-PIN של הניהול** (ברירת המחדל היא `1234`). מומלץ קוד של **6 ספרות לפחות**:
+   ```sql
+   update booth_secrets set admin_pin = '<הקוד שלכם>' where id = 1;
+   ```
+   אפשר להחליף אותו גם מאוחר יותר מתוך `/admin` (4–12 ספרות).
+4. מעתיקים את המפתחות מ-**Project Settings ← API** (או **API Keys**):
+   - **Project URL** ← `NEXT_PUBLIC_SUPABASE_URL`
+   - **anon / publishable key** (ציבורי) ← `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+   - **service_role / secret key** (סודי!) ← `SUPABASE_SERVICE_ROLE_KEY`
+
+## 2. העלאה לאוויר ב-Vercel
+
+1. ב-Vercel בוחרים **Add New ← Project** ומייבאים את המאגר.
+2. מגדירים **Root Directory = `web`** (שם נמצאת אפליקציית Next.js).
+3. מוסיפים את משתני הסביבה (Settings ← Environment Variables):
+
+| משתנה | מאיפה | הערות |
+|---|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | Project URL | ציבורי (נשלח לדפדפן) |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | anon / publishable key | ציבורי (נשלח לדפדפן) |
+| `NEXT_PUBLIC_SITE_URL` | הדומיין שלכם, למשל `https://emma-booth.vercel.app` | הכתובת שמופיעה בקודי ה-QR. אם ריק, משתמשים בכתובת הנוכחית של הדפדפן |
+| `SUPABASE_SERVICE_ROLE_KEY` | service_role / secret key | **בשרת בלבד!** לעולם לא להוסיף לו את הקידומת `NEXT_PUBLIC_` |
+
+4. לוחצים **Deploy**. אחרי כל שינוי במשתני הסביבה צריך לעשות **Redeploy**, אחרת השינוי לא נכנס לתוקף.
+
+הגישה למצלמה בדפדפן דורשת **HTTPS**. Vercel מספק אותו אוטומטית.
+
+### פיתוח מקומי
 
 ```bash
 cd web
-cp .env.example .env.local   # fill in the 3 keys + your domain
+cp .env.example .env.local   # ממלאים את 4 המשתנים
 npm install
 npm run dev                  # http://localhost:3000
+npm run lint                 # בדיקות קוד
+npm run build                # בנייה לפרודקשן (npm start מריץ אותה)
 ```
 
-On Vercel: import the repo, set **Root Directory = `web`**, and add the same env vars:
+הקובץ `.env.local` לא נכנס ל-git. בפיתוח מקומי עובדים מול פרויקט Supabase בענן: מדיניות ה-RLS מקבלת רק כתובות קבצים ב-`https://`.
+את המצלמה אפשר לבדוק ב-`localhost`. כדי לבדוק מהאייפד צריך כתובת HTTPS (למשל Preview של Vercel).
 
-| Variable | Notes |
+## 3. רשימת בדיקות לאייפד ביום האירוע
+
+1. פותחים את `https://<הדומיין>/booth` ב-Safari ← **שיתוף ← הוספה למסך הבית**, ומפעילים מהאייקון. כך העמדה נפתחת במסך מלא בלי שורת כתובת.
+2. לוחצים פעם אחת על **הפעלת העמדה**. הלחיצה מאשרת את המצלמה, משחררת את צפצופי הספירה לאחור ומונעת מהמסך להיכבות. מאשרים גישה למצלמה כשנשאלים.
+3. נועלים את הקיוסק: **הגדרות ← נגישות ← גישה מודרכת (Guided Access)** ← מפעילים, ואז לוחצים שלוש פעמים על הכפתור הצדדי בתוך העמדה.
+4. **הגדרות ← תצוגה ובהירות ← נעילה אוטומטית ← אף פעם**, ומשאירים את האייפד מחובר למטען.
+5. מעמידים על חצובה בגובה העיניים, המצלמה הקדמית למעלה. **תאורה** קדמית טובה (טבעת אור) משפרת מאוד את התמונות. נמנעים מחלון או מנורה חזקה מאחורי האורחים.
+6. בודקים Wi-Fi יציב ומצלמים סשן ניסיון אחד. מוודאים שה-QR נפתח בטלפון ושהתמונה מופיעה ב-`/album`.
+
+### דרכים להפעיל צילום
+
+- **מגע:** הכפתור הגדול **התחילו להצטלם 📸**.
+- **קליקר מצגות / מעביר דפים ב-Bluetooth:** מצמדים בהגדרות ← Bluetooth. כל אחד מהמקשים `Enter`, `Space`, `←`, `→`, `↑`, `↓`, `PageUp`, `PageDown` מפעיל צילום. רוב הקליקרים שולחים PageDown/PageUp או חיצים. המקשים לא פועלים בזמן הקלדה בשדה טקסט.
+- **שלט בטלפון:** פותחים `https://<הדומיין>/remote` בכל טלפון. רואים את מצב העמדה בזמן אמת ויש כפתור לכל עיצוב. אין התחברות, לכן משתפים את הקישור רק עם מי שמפעיל את העמדה.
+
+סשן רץ לבד: הנחיה ← ספירה לאחור עם צפצופים (`countdown_seconds`) ← הבזק לבן וצילום ← תמונה ממוזערת. זה חוזר 1, 3 או 4 פעמים לפי העיצוב.
+אחר כך האייפד מרכיב את התמונה הסופית, בונה GIF, מעלה ומציג QR ושדה ברכה. המסך חוזר להתחלה אחרי `auto_reset_seconds`, והספירה הזו מתחילה רק אחרי שההעלאה הצליחה.
+אם ה-Wi-Fi נופל, ההעלאה מנסה שוב 5 פעמים ואז מציגה כפתור **נסו שוב**. העמדה לא תתחיל סשן חדש לפני שהתמונה נשמרה.
+
+## 4. עיצובים, ברכות ואלבום
+
+**האורחים בוחרים עיצוב.** ב-`/admin` ← **עיצוב ותבנית** מסמנים אילו עיצובים זמינים: תמונה בודדת, פולרואיד, סטריפ של 3 ותמונות 2×2.
+לכל עיצוב יש **מראה משלו**: יחס גובה-רוחב, מסגרת, צבעים, מרווחים וגופן הכותרת. הכותרת, ההנחיות, הספירה לאחור וגופן כתב היד של הברכות משותפים לכל העיצובים.
+כשיש 2 עיצובים או יותר, העמדה נפתחת במסך בחירה:
+- **מגע:** נוגעים בעיצוב והצילום מתחיל.
+- **קליקר:** `↑` / `PageUp` / `←` מחליפים בחירה; `↓` / `PageDown` / `Enter` / `Space` מתחילים. אחרי סשן, כל מקש מחזיר למסך הבחירה.
+- **שלט בטלפון:** כפתור לכל עיצוב.
+
+התצוגה המקדימה ב-`/admin` משתמשת **באותו מנוע ציור בדיוק** כמו העמדה (`web/lib/compose.ts` + `web/lib/geometry.ts`), כך שמה שרואים הוא בדיוק מה שהאורחים מקבלים. לוחצים **שמור והחל על העמדה** והאייפד מתעדכן מיד דרך Realtime.
+
+**מסגרת PNG מותאמת:** מכינים קובץ PNG שקוף בגודל הפיקסלים המדויק שמוצג בניהול (למשל 1800×1200 ל-3:2), עם "חורים" שקופים במקום התמונות, ומעלים מתוך `/admin`.
+
+**ברכות**
+- **פולרואיד:** הברכה **נכתבת על הפולרואיד עצמו** בכתב יד (Gveret Levin, Amatic SC, Playpen Sans Hebrew או Solitreo), עם כותרת האירוע באותיות קטנות מתחת.
+  אפשר לכתוב אותה בעמדה מיד אחרי הצילום או מאוחר יותר מעמוד ה-QR בטלפון, עם תצוגה מקדימה חיה. הדפדפן מצייר מחדש את הפולרואיד מהצילום המקורי ומתבנית העיצוב שנשמרה עם הסשן, ומעלה אותו כ-`blessing_<זמן>.jpg`. המקור לא משתנה.
+- **שאר העיצובים:** הברכה נשמרת כטקסט ומוצגת **ליד התמונה** בספר האלבום (ומתחתיה בתצוגת הרשת).
+
+**ספר האלבום (`/album`).** נקרא כמו ספר עברי: הכריכה משמאל לשדרה והדפים מתהפכים משמאל לימין. במסך רחב (אייפד/מחשב לרוחב) רואים שני עמודים, ובטלפון עמוד אחד.
+מדפדפים בהחלקה, בנגיעה בשולי הדף, בחיצים או ב-`←` `→` במקלדת. תמונות חדשות מופיעות בזמן אמת. יש גם תצוגת רשת עם תצוגה מוגדלת והורדה בלחיצה.
+
+**כריכה (`/admin` ← כריכת האלבום).** שלושה סגנונות: קלאסי עם מסגרת זהב ותמונה אופציונלית, תמונה על כל הכריכה, או מינימלי. מגדירים כותרת, כותרת משנה, טקסט לכריכה האחורית, צבעים (5 פלטות מוכנות) וגופן, עם תצוגה מקדימה של שתי הכריכות.
+
+**ניהול תמונות ואלבום:** מחיקת סשנים (השורה וכל הקבצים), פתיחת עמודי אורחים והורדת ZIP של כל האירוע (אפשר גם עם GIF וצילומים בודדים, ועם קובץ `ברכות.txt` של כל הברכות).
+
+## 5. גדלי פלט
+
+| יחס | פיקסלים | שימוש |
+|---|---|---|
+| 3:2 | 1800×1200 | ‏10×15 ס״מ לרוחב ב-300dpi |
+| 2:3 | 1200×1800 | ‏10×15 ס״מ לאורך |
+| 4:5 | 1200×1500 | אינסטגרם לאורך / פולרואיד |
+| 1:1 | 1500×1500 | ריבוע |
+| 9:16 | 1080×1920 | סטורי / סטריפ |
+
+התמונה הסופית נשמרת כ-JPEG, והצילומים הבודדים כ-JPEG עד 2048 פיקסלים בצלע הארוכה. ה-GIF (עד 640 פיקסלים) נבנה רק לעיצובים עם כמה צילומים.
+התצוגה החיה מוצגת כמראה (`scaleX(-1)`), אבל הצילומים נשמרים לא הפוכים, כך שכיתוב על חולצות ובלונים נקרא נכון.
+סשן של 4 צילומים תופס בערך 1.5MB, כך שה-1GB של התוכנית החינמית מספיק לכ-600 סשנים.
+
+## 6. מודל האבטחה
+
+| מי | מה מותר |
 |---|---|
-| `NEXT_PUBLIC_SUPABASE_URL` | Project URL |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | anon / publishable key |
-| `NEXT_PUBLIC_SITE_URL` | e.g. `https://emma-booth.vercel.app` (used in QR codes) |
-| `SUPABASE_SERVICE_ROLE_KEY` | **server only**. Never add the `NEXT_PUBLIC_` prefix |
+| הדפדפן (מפתח anon ציבורי) | לקרוא הגדרות וסשנים; **להוסיף** סשן רק כשכל כתובות הקבצים שלו (`final.jpg`, `anim.gif`, `raw_1-4.jpg`) מצביעות לתיקייה `sessions/<id>/` של אותו סשן; להעלות רק `sessions/<id>/final.jpg · anim.gif · raw_1-4.jpg · blessing_<זמן>.jpg` (בלי דריסה ובלי מחיקה); לעדכן **רק** את הברכה (`guest_message`) ואת תמונת הברכה, שחייבת להיות בתיקייה של אותו סשן |
+| `/api/admin/*` (מפתח service בשרת, אחרי בדיקת PIN) | לשמור הגדרות, להחליף PIN, להעלות מסגרות PNG ותמונות כריכה, למחוק סשנים וקבצים |
 
-Camera access requires HTTPS, which Vercel provides.
+- **קוד ה-PIN נשמר בטבלה נפרדת ונעולה, `booth_secrets`, ולא ב-`booth_config`.** את `booth_config` כל אחד יכול לקרוא עם המפתח הציבורי, והיא משודרת ב-Realtime לכל המסכים, כך שקוד שהיה נשמר שם היה גלוי לכל אורח. ל-`booth_secrets` אין שום הרשאה למפתח הציבורי; רק השרת קורא אותה.
+  התקנות ישנות שבהן היה `booth_config.admin_pin` מועברות אוטומטית כשמריצים את `schema.sql`.
+- ה-PIN נבדק בשרת בהשוואה בזמן קבוע, וכל ניסיון שגוי מחכה לפחות 600ms. אין נעילה אחרי ניסיונות כושלים (כדי שאף אחד לא יוכל לנעול את בעלי האירוע בחוץ), ולכן מומלץ קוד של 6 ספרות ומעלה.
+- קבצים שמועלים מהניהול נבדקים לפי תוכן הקובץ (PNG/JPG), מוגבלים ל-15MB ונשמרים בנתיב שהשרת בוחר. כתובות של מסגרות ותמונות כריכה מתקבלות רק מתוך ה-bucket של הפרויקט (`overlays/`, `covers/`).
+- המפתח `SUPABASE_SERVICE_ROLE_KEY` נמצא רק בקוד השרת (`web/lib/supabaseAdmin.ts`, שמיובא רק מ-`web/app/api/**`). אסור לשים אותו במשתנה `NEXT_PUBLIC_*`.
+- השלט ב-`/remote` לא מוגן בסיסמה: מי שיש לו את הקישור יכול להפעיל צילום. העמדה מתעלמת מהפעלות בזמן צילום או כשיש העלאה שלא הסתיימה.
+- האורחים אנונימיים: מי שיודע מזהה סשן (8 תווים אקראיים) יכול לכתוב לו ברכה. מנהלים יכולים למחוק כל סשן מ-`/admin`.
 
-## 3. iPad setup on the day
+## 7. פתרון תקלות
 
-1. Open `https://<your-domain>/booth` in Safari → **Share → Add to Home Screen**, then launch it from the icon. It opens full screen without browser bars.
-2. Tap **הפעלת העמדה** once. This allows the camera, unlocks the countdown beeps and keeps the screen awake. Allow camera access when asked.
-3. Lock the kiosk: **Settings → Accessibility → Guided Access** → on. Then triple-click the side button in the booth.
-4. Settings → Display → Auto-Lock → **Never**, and keep the iPad on its charger.
-5. Mount it on the tripod at eye level, front camera on top. Good front light (a ring light) makes a huge difference.
+- **המצלמה לא נפתחת / מסך שחור:** בודקים שהכתובת היא `https://`. ב-iPad: **הגדרות ← Safari ← מצלמה ← אפשר** (או "שאל"), ואז טוענים מחדש ולוחצים שוב על **הפעלת העמדה**. אם אפליקציה אחרת (FaceTime, מצלמה) משתמשת במצלמה, סוגרים אותה.
+- **ההעלאה נכשלת:** בודקים את ה-Wi-Fi ולוחצים **נסו שוב**. התמונה נשמרת בזיכרון עד שההעלאה מצליחה, אז לא סוגרים את הדף. אם זה קורה תמיד, בודקים שהרצתם את `supabase/schema.sql` ושמשתני הסביבה ב-Vercel נכונים (ושעשיתם Redeploy).
+- **המסך מציג "חסרים משתני הסביבה…":** משתני `NEXT_PUBLIC_SUPABASE_*` לא הוגדרו ב-Vercel, או שלא נעשה Redeploy אחרי שהוגדרו.
+- **"קוד שגוי" בניהול:** הקוד נמצא בטבלה `booth_secrets`. אפשר לאפס אותו בפקודת ה-`update` מסעיף 1.
+- **האלבום או העמדה לא מתעדכנים בזמן אמת:** מריצים שוב את `supabase/schema.sql` (הוא מוסיף את `booth_config` ו-`photo_sessions` לפרסום `supabase_realtime`), ובודקים ב-**Database ← Publications** שהטבלאות מסומנות. הדפים מושכים נתונים מחדש כשחוזרים אליהם או כשהרשת חוזרת.
+- **הגופנים נראים רגילים או שונים:** הגופנים נטענים מ-Google Fonts, ולכן צריך אינטרנט. טוענים את העמדה פעם אחת לפני האירוע כשה-Wi-Fi תקין. אימוג׳י בכותרת נראים שונה בין מכשירים.
+- **מסגרת PNG לא מופיעה או הצילום נכשל:** מעלים את המסגרת מתוך `/admin` (לא מדביקים קישור חיצוני), כדי שהקובץ יישב ב-bucket של הפרויקט.
 
-### Ways to trigger a session
-- **Touch:** the big **התחילו להצטלם 📸** button.
-- **Bluetooth presentation clicker / page turner:** pair it in iPad Settings → Bluetooth. Any of `Enter, Space, ←, →, ↑, ↓, PageUp, PageDown` starts a session. Most clickers send PageDown/PageUp or arrows.
-- **Phone remote:** open `https://<your-domain>/remote` on any phone. It shows the booth's live status. No login is needed, so share the link only with whoever runs the booth.
+## מבנה הפרויקט
 
-A session runs automatically: prompt → countdown with beeps (`countdown_seconds`) → white flash + capture → thumbnail. It repeats for 1/3/4 shots depending on the layout. After that the iPad composes the final image, builds the GIF, uploads, and shows the QR code and a blessing field. The screen auto-resets after `auto_reset_seconds`. That countdown only starts once the upload has succeeded. If Wi-Fi drops, the upload retries 5 times and then shows a **נסו שוב** button, and the booth won't start a new session until the photo is safe.
-
-## 4. Designs, blessings and the album book
-
-**Guests choose the design.** In /admin → עיצוב ותבנית, tick every design guests may use (single, polaroid, 3-photo strip, 2×2 collage). Each ticked design has its **own look**: aspect ratio, frame, colours, spacing and title font. Click ✏️ on a design (or a chip above the preview) to edit it. Title, prompts, countdown and the blessing handwriting font are shared by all designs. With 2+ designs the booth opens on a picker:
-- **Touch:** tap a design and the session starts.
-- **Clicker:** ⬆️ / PageUp / ← changes the selection; ⬇️ / PageDown / Enter / Space starts. After a session, any key goes back to the picker for the next guest.
-- **Phone remote:** one button per design.
-
-**Blessings**
-- **Polaroid:** the blessing is *written on the polaroid* in handwriting (Gveret Levin, Amatic SC, Playpen Sans Hebrew or Solitreo), with the event title in small type underneath. Guests can do this at the booth right after the shot, or later from the QR page on their phone. Either way they see a live preview as they type. The browser re-renders the polaroid from the original shot and the design snapshot saved with the session, then uploads it as `blessing_<time>.jpg`. The original stays untouched.
-- **Every other design:** the blessing is saved as text and shown *beside the photo* in the album book (and under it in the grid).
-
-**Album book (/album).** It reads like a Hebrew book: the cover sits left of the spine, and pages turn from left to right. On wide screens (iPad/desktop landscape) you get two-page spreads; on phones, one page at a time. Swipe, tap the page edges, use the arrows, or ← → on a keyboard. ⏮/⏭ jump to the cover or to the newest photos. New photos appear in real time. Polaroids are "taped" onto the page, and other photos get their blessing written beside them.
-
-**Cover (/admin → כריכת האלבום).** Three styles: classic gold frame with an optional arched photo, full-bleed photo, or minimal. You set the title and subtitle (they default to the event's), back-cover text, colours (5 ready palettes) and font. Live previews show the front and back covers.
-
-## 5. Designing (/admin)
-
-- **עיצוב ותבנית:** enabled designs with live thumbnails, 4 one-click presets (each applies to its own design), aspect ratio with exact pixels, frames (none / clean / double gold / confetti / custom transparent PNG uploaded to Storage), colours, spacing, font, title, subtitle, per-shot prompts, countdown, auto-reset and GIF toggle. The **live preview uses the exact same canvas renderer as the booth** (`web/lib/compose.ts` + `geometry.ts`), so what you see is pixel-for-pixel what guests get. Press **שמור והחל על העמדה** and the iPad updates instantly via Realtime.
-- **ניהול תמונות ואלבום:** delete sessions (row and files), open guest pages, and download a ZIP of the whole event (optionally with GIFs and single shots, plus a `ברכות.txt` of all blessings).
-
-**Custom PNG frames:** make them at the exact pixel size shown in the admin (e.g. 1800×1200 for 3:2), with transparent holes where the photos should show.
-
-## Output sizes
-| Aspect | Pixels |
-|---|---|
-| 3:2 | 1800×1200 (10×15 cm @300dpi, landscape) |
-| 2:3 | 1200×1800 |
-| 4:5 | 1200×1500 |
-| 1:1 | 1500×1500 |
-| 9:16 | 1080×1920 (story) |
-
-## Notes
-- **Mirroring:** the live preview is mirrored (`scaleX(-1)`) so guests see a natural mirror. Captured photos are saved un-mirrored, so writing on shirts and balloons reads correctly. Browsers already deliver front-camera frames un-mirrored, so the capture draws the frame as-is. If a particular device ever delivers pre-mirrored frames, flip `FLIP_ON_CAPTURE` in `web/app/booth/page.tsx`.
-- Emoji in the event title render on the iPad canvas (Apple Color Emoji) but may look different on other devices' previews.
-- Storage: roughly 1.5 MB per 4-shot session (final + GIF + raws), so the free tier's 1 GB holds about 600 sessions.
-
-## Project layout
 ```
-supabase/migrations/0001_photo_booth.sql
+supabase/schema.sql      כל מסד הנתונים: טבלאות, RLS, Realtime, Storage (מותר להריץ שוב)
 web/
-  app/booth        camera kiosk          app/remote     phone remote
-  app/admin        dashboard             app/p/[id]     guest page
-  app/album        live album            app/api/admin  PIN-checked server routes
-  lib/geometry.ts  layout math           lib/compose.ts canvas renderer (shared)
-  lib/gif.ts       gifenc GIF builder    lib/beep.ts    Web Audio countdown
-  components/      PinGate, CompositionCanvas, admin tabs
+  app/booth        עמדת המצלמה          app/remote     שלט בטלפון
+  app/admin        ניהול                app/p/[id]     עמוד האורח
+  app/album        אלבום חי             app/api/admin  נתיבי שרת עם בדיקת PIN
+  lib/geometry.ts  חישובי פריסה         lib/compose.ts מנוע הציור (משותף)
+  lib/gif.ts       בניית GIF            lib/beep.ts    צפצופי ספירה לאחור
+  components/      PinGate, CompositionCanvas, לשוניות הניהול, ספר האלבום
 ```
+
+</div>
