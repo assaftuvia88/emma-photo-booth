@@ -56,6 +56,7 @@ const HEBREW_ERRORS: Record<string, string> = {
   queue_closed: "התור סגור כרגע. אפשר לגשת ישר לעמדה 📸",
   queue_full: "התור מלא כרגע, נסו שוב בעוד כמה דקות",
   not_your_turn: "זה עוד לא התור שלך",
+  name_required: "כתבו שם כדי שיראו מי בתור",
 };
 function hebrew(e: { message?: string } | null): string {
   const m = e?.message ?? "";

@@ -73,6 +73,7 @@ function sanitize(c: Record<string, unknown>) {
   const out: Record<string, unknown> = {
     event_title: str(c.event_title, 120),
     event_subtitle: str(c.event_subtitle, 160),
+    celebrant_name: typeof c.celebrant_name === "string" && c.celebrant_name.trim() ? c.celebrant_name.trim().slice(0, 40) : undefined,
     layout_mode: oneOf(c.layout_mode, LAYOUT_OPTIONS.map((o) => o.value)),
     aspect_ratio: oneOf(c.aspect_ratio, ASPECT_OPTIONS.map((o) => o.value)),
     frame_style: oneOf(c.frame_style, FRAME_OPTIONS.map((o) => o.value)),
@@ -105,7 +106,10 @@ function sanitize(c: Record<string, unknown>) {
   if (c.album_cover !== undefined) out.album_cover = sanitizeCover(c.album_cover);
   const overlay = overlayUrl(c.custom_overlay_url);
   if (overlay !== undefined) out.custom_overlay_url = overlay;
-  if (Array.isArray(c.prompts)) out.prompts = c.prompts.slice(0, 4).map((p) => String(p ?? "").slice(0, 120));
+  if (Array.isArray(c.prompts)) {
+    const bank = c.prompts.map((p) => String(p ?? "").trim().slice(0, 120)).filter(Boolean).slice(0, 80);
+    if (bank.length) out.prompts = bank;
+  }
   for (const k of Object.keys(out)) if (out[k] === undefined) delete out[k];
   return out;
 }

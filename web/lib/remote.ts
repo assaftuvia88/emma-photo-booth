@@ -21,4 +21,8 @@ export interface BoothStatus {
   sessionId?: string | null;
   layouts?: { value: string; label: string }[];
   selected?: string;
+  /** countdown number currently on the tablet (null between counts) */
+  count?: number | null;
+  /** this shot's instruction — shown big on the guest's phone */
+  prompt?: string | null;
 }

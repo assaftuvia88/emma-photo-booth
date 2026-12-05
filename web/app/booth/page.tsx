@@ -3,7 +3,8 @@ import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useSta
 import { QRCodeSVG } from "qrcode.react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { AlertTriangle, ArrowLeft, Camera, Check, GalleryVertical, Hand, Image as ImageIcon, LayoutGrid, Loader2, LucideIcon, Maximize, QrCode, RefreshCw, Send, Smile, SquareUser } from "lucide-react";
-import { BoothConfig, isLayout, LayoutMode, layoutLabel, newSessionId, pickTemplate, resolveLayout, shotCount, siteUrl } from "@/lib/config";
+import { BoothConfig, isLayout, LayoutMode, layoutLabel, newSessionId, pickPrompts, pickTemplate, resolveLayout, shotCount, siteUrl } from "@/lib/config";
+import BirthdayAttract from "@/components/booth/BirthdayAttract";
 import CompositionCanvas from "@/components/CompositionCanvas";
 import { MAX_BLESSING, saveBlessingText, stampPolaroidBlessing } from "@/lib/blessing";
 import { canvasToBlob, ensureFonts, Img, loadImage, renderFinal } from "@/lib/compose";
@@ -75,6 +76,8 @@ export default function BoothPage() {
   const pendingRef = useRef<Pending | null>(null);
   const chanRef = useRef<RealtimeChannel | null>(null);
   const [runLayout, setRunLayout] = useState<LayoutMode | null>(null); // design of the session being shot
+  const [prompt, setPrompt] = useState<string | null>(null);   // this shot's instruction (shown on the guest's phone)
+  const [fromPhone, setFromPhone] = useState(false);            // session started from a phone in the queue
 
   // Mirror the latest committed state into refs for the async session loop and the window/Broadcast handlers.
   // Done in a layout effect (right after commit, before any later event) instead of during render.
@@ -226,7 +229,9 @@ export default function BoothPage() {
 
     try {
       const n = shotCount(cfg.layout_mode);
+      const prompts = pickPrompts(live.prompts, n); // different instruction for every shot, no repeats
       const caps: Img[] = [];
+      setFromPhone(!!queueEntryId);
       setResult((r) => { if (r) URL.revokeObjectURL(r.localUrl); return null; });
       setThumbs([]);
       setRunLayout(layout);
@@ -236,7 +241,8 @@ export default function BoothPage() {
         if (!aliveRef.current) return true;
         setShotIdx(i);
         setCount(null);
-        await sleep(i === 0 ? 1200 : 900);                 // read the prompt
+        setPrompt(prompts[i]);
+        await sleep(i === 0 ? 1800 : 1400);                // time to read the instruction on the phone
         for (let s = cfg.countdown_seconds; s >= 1; s--) {
           setCount(s);
           beep(s === 1 ? 990 : 784, 160);
@@ -297,6 +303,7 @@ export default function BoothPage() {
     } finally {
       busyRef.current = false;
       setCount(null);
+      setPrompt(null);
     }
   }, [upload, startCamera]);
 
@@ -392,7 +399,8 @@ export default function BoothPage() {
   const layouts = config?.enabled_layouts ?? [];
   const selected = layouts[Math.min(choice, Math.max(0, layouts.length - 1))];
   const status: BoothStatus = {
-    phase, shot: shotIdx + 1, total: shotCount(result?.layout ?? selected ?? "collage_2x2"), sessionId: result?.id ?? null,
+    phase, shot: shotIdx + 1, total: shotCount(runLayout ?? result?.layout ?? selected ?? "collage_2x2"), sessionId: result?.id ?? null,
+    count, prompt,
     layouts: layouts.map((l) => ({ value: l, label: layoutLabel(l) })), selected,
   };
   // the heartbeat always sends the latest status
@@ -402,7 +410,7 @@ export default function BoothPage() {
     send();
     const t = setInterval(send, 10_000);
     return () => clearInterval(t);
-  }, [phase, shotIdx, config, result?.id, choice]);
+  }, [phase, shotIdx, config, result?.id, choice, count, prompt]);
 
   // ---------- render ----------
   if (error) return <div className="flex min-h-dvh items-center justify-center p-10 text-center text-rose-600">שגיאת חיבור: {error}</div>;
@@ -410,17 +418,19 @@ export default function BoothPage() {
 
   const activeLayout = (phase === "shooting" || phase === "processing") && runLayout ? runLayout : selected;
   const n = shotCount(activeLayout);
-  const showCamera = phase === "setup" || phase === "ready" || phase === "shooting";
+  // nobody's turn → birthday attract loop instead of the camera; during a guest's turn the camera shows so they can pose
+  const attract = phase === "ready" && !queueActive;
+  const showCamera = (phase === "ready" && !attract) || phase === "shooting";
 
   return (
     <main className="event-theme event-glow relative h-dvh select-none overflow-hidden" style={{ touchAction: "manipulation" }}>
       {/* live mirrored preview */}
       <video ref={videoRef} playsInline muted autoPlay
-        className={`absolute inset-0 size-full object-cover transition-opacity duration-500 ${showCamera && phase !== "setup" ? "opacity-100" : "opacity-0"}`}
+        className={`absolute inset-0 size-full object-cover transition-opacity duration-500 ${showCamera ? "opacity-100" : "opacity-0"}`}
         style={{ transform: "scaleX(-1)" }} />
 
       {/* scrim over the camera: soft vignette + top/bottom fades in the event colour, so text stays legible */}
-      {(phase === "ready" || phase === "shooting") && (
+      {phase === "ready" && !attract && (
         <div aria-hidden className="pointer-events-none absolute inset-0 z-[5]"
           style={{
             background:
@@ -429,14 +439,16 @@ export default function BoothPage() {
           }} />
       )}
 
-      {/* top title */}
-      {phase !== "done" && (
+      {attract && <BirthdayAttract name={config.celebrant_name} subtitle={config.event_subtitle} compact={!queueOn} />}
+
+      {/* top title (hidden while shooting — the tablet stays minimal — and on the attract loop, which shows the name) */}
+      {phase !== "done" && phase !== "shooting" && !attract && (
         <header className="pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-center px-6 pt-[max(1.25rem,env(safe-area-inset-top))]">
           <div className={`animate-rise relative text-center ${phase === "setup" || phase === "processing" ? "px-6 py-3" : "glass rounded-[2rem] px-[clamp(1.5rem,4vw,3rem)] py-[clamp(.6rem,1.6vh,1.1rem)]"}`}>
             {(phase === "setup" || phase === "ready") && <Sparkles />}
-            <h1 className={`font-black leading-[1.08] ${phase === "shooting" ? "text-[clamp(1.5rem,3.4vw,2.6rem)]" : "text-[clamp(2.3rem,5.8vw,4.8rem)]"}`}
+            <h1 className="text-[clamp(2.3rem,5.8vw,4.8rem)] font-black leading-[1.08]"
               style={{ color: "var(--text)", textShadow: "0 1px 0 rgb(255 255 255 / .5)" }}>{config.event_title}</h1>
-            {config.event_subtitle && phase !== "shooting" && (
+            {config.event_subtitle && (
               <p className="mt-1 text-[clamp(1.05rem,2.1vw,1.6rem)] font-semibold" style={{ color: "var(--ink)" }}>{config.event_subtitle}</p>
             )}
           </div>
@@ -460,8 +472,9 @@ export default function BoothPage() {
       {phase === "ready" && (
         <div className="absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-[clamp(.75rem,2vh,1.25rem)] pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-16">
           {camError && <CamError msg={camError} onRetry={() => { setCamError(null); startCamera(); }} />}
-          {queueBusy ? (
-            <QueueCard active={queueActive} waiting={queueWaiting} secondsLeft={turnLeft} />
+          {queueOn ? (
+            // queue mode: the guest's phone is the button, so the tablet only shows whose turn it is / the join QR
+            queueBusy ? <QueueCard active={queueActive} waiting={queueWaiting} secondsLeft={turnLeft} /> : <QueueJoinHint big />
           ) : layouts.length > 1 ? (
             <>
               <p className="glass animate-pop rounded-full px-8 py-2.5 text-[clamp(1.5rem,3.3vw,2.4rem)] font-black" style={{ color: "var(--ink)" }}>
@@ -523,35 +536,37 @@ export default function BoothPage() {
               <HowItWorks shots={n} seconds={config.countdown_seconds} />
             </>
           )}
-          {queueOn && !queueBusy && <QueueJoinHint />}
         </div>
       )}
 
       {phase === "shooting" && (
-        <>
-          <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 p-6 pt-28 text-center">
-            <div key={`p${shotIdx}`} className="glass animate-pop flex flex-col items-center gap-1 rounded-[2rem] px-[clamp(1.5rem,4vw,3rem)] py-[clamp(.75rem,2vh,1.25rem)]">
-              <span className="text-[clamp(1rem,1.8vw,1.3rem)] font-bold" style={{ color: "var(--ink)" }}>צילום {shotIdx + 1} מתוך {n}</span>
-              <p className="text-[clamp(2.2rem,5.6vw,4.6rem)] font-black leading-tight" style={{ color: "var(--text)" }}>
-                {config.prompts[shotIdx] || "חייכו! 📸"}
-              </p>
-            </div>
-            <div className="relative flex size-[clamp(12rem,36vh,18rem)] items-center justify-center">
-              {count !== null && (
-                <>
-                  <svg key={`r${shotIdx}-${count}`} viewBox="0 0 100 100" aria-hidden className="absolute inset-0 size-full -rotate-90 drop-shadow-lg">
-                    <circle cx="50" cy="50" r="46" strokeWidth="5" style={{ fill: "rgb(0 0 0 / .18)", stroke: "rgb(255 255 255 / .5)" }} />
-                    <circle cx="50" cy="50" r="46" fill="none" strokeWidth="5" strokeLinecap="round" style={{ stroke: "var(--accent)" }}
-                      pathLength={100} strokeDasharray="100" className="animate-deplete" />
-                  </svg>
-                  <span key={`c${shotIdx}-${count}`} className="animate-count relative text-[clamp(8rem,27vh,13.5rem)] font-black leading-none text-white"
-                    style={{ textShadow: "0 6px 40px rgba(0,0,0,.45)", WebkitTextStroke: "5px var(--accent)" }}>{count}</span>
-                </>
-              )}
-            </div>
+        // minimal on purpose: only the countdown and "2 / 4". The instructions appear on the guest's phone.
+        <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center p-6 text-center">
+          {n > 1 && (
+            <span className="glass absolute top-[max(1.25rem,env(safe-area-inset-top))] rounded-full px-6 py-2 text-[clamp(1.4rem,3vw,2.2rem)] font-black tabular-nums" style={{ color: "var(--ink)" }}>
+              {shotIdx + 1} מתוך {n}
+            </span>
+          )}
+          <div className="relative flex size-[clamp(14rem,44vh,22rem)] items-center justify-center">
+            {count !== null && (
+              <>
+                <svg key={`r${shotIdx}-${count}`} viewBox="0 0 100 100" aria-hidden className="absolute inset-0 size-full -rotate-90 drop-shadow-lg">
+                  <circle cx="50" cy="50" r="46" strokeWidth="5" style={{ fill: "rgb(0 0 0 / .18)", stroke: "rgb(255 255 255 / .5)" }} />
+                  <circle cx="50" cy="50" r="46" fill="none" strokeWidth="5" strokeLinecap="round" style={{ stroke: "var(--accent)" }}
+                    pathLength={100} strokeDasharray="100" className="animate-deplete" />
+                </svg>
+                <span key={`c${shotIdx}-${count}`} className="animate-count relative text-[clamp(9rem,32vh,16rem)] font-black leading-none text-white"
+                  style={{ textShadow: "0 6px 40px rgba(0,0,0,.45)", WebkitTextStroke: "5px var(--accent)" }}>{count}</span>
+              </>
+            )}
           </div>
-          <ThumbStrip n={n} thumbs={thumbs} active={shotIdx} />
-        </>
+          {/* walk-up guests have no phone in hand → a single quiet line on the tablet instead */}
+          {!fromPhone && prompt && (
+            <p key={`p${shotIdx}`} className="glass animate-pop absolute bottom-[max(1.5rem,env(safe-area-inset-bottom))] rounded-full px-7 py-2.5 text-[clamp(1.3rem,2.8vw,2rem)] font-black" style={{ color: "var(--ink)" }}>
+              {prompt}
+            </p>
+          )}
+        </div>
       )}
 
       {phase === "processing" && (
@@ -651,11 +666,13 @@ function QueueJoinQr() {
 }
 
 /** Queue mode with an empty line: walk-ups can still tap, and the QR invites everyone else. */
-function QueueJoinHint() {
+function QueueJoinHint({ big = false }: { big?: boolean }) {
   return (
-    <div className="glass flex items-center gap-3 rounded-[1.25rem] py-2 pe-5 ps-2">
-      <div className="rounded-lg bg-white p-1.5"><QRCodeSVG value={`${siteUrl()}/queue`} size={72} level="M" marginSize={1} /></div>
-      <span className="text-[clamp(.95rem,1.6vw,1.15rem)] font-bold" style={{ color: "var(--ink)" }}>יש תור? סרקו ונכנסים לתור מהטלפון 📲</span>
+    <div className={`glass flex items-center rounded-[1.5rem] ${big ? "gap-5 py-3 pe-7 ps-3" : "gap-3 py-2 pe-5 ps-2"}`}>
+      <div className="rounded-xl bg-white p-1.5"><QRCodeSVG value={`${siteUrl()}/queue`} size={big ? 132 : 72} level="M" marginSize={1} /></div>
+      <span className={`font-black ${big ? "text-[clamp(1.3rem,2.6vw,2rem)]" : "text-[clamp(.95rem,1.6vw,1.15rem)]"}`} style={{ color: "var(--ink)" }}>
+        סרקו ונכנסים לתור<br /><span className="text-[.7em] font-bold opacity-80">הטלפון שלכם יהיה הכפתור 📲</span>
+      </span>
     </div>
   );
 }
@@ -690,37 +707,6 @@ function HowItWorks({ shots, seconds }: { shots: number; seconds: number }) {
         );
       })}
     </ol>
-  );
-}
-
-function ThumbStrip({ n, thumbs, active }: { n: number; thumbs: string[]; active: number }) {
-  return (
-    <div className="absolute inset-x-0 bottom-0 z-10 flex justify-center p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-      <div className="glass flex gap-3 rounded-[1.75rem] p-2.5">
-        {Array.from({ length: n }).map((_, i) => {
-          const now = i === active && !thumbs[i];
-          return (
-            <div key={i} className={`relative aspect-[4/3] h-[clamp(4.25rem,11vh,7rem)] overflow-hidden rounded-2xl transition duration-300 ${now ? "scale-105" : ""}`}
-              style={{
-                background: "color-mix(in srgb, var(--banner) 60%, transparent)",
-                boxShadow: now ? "0 0 0 4px var(--accent), 0 8px 20px -8px rgb(0 0 0 / .5)" : "inset 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent)",
-              }}>
-              {thumbs[i] ? (
-                <>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={thumbs[i]} alt="" className="animate-pop size-full object-cover" />
-                  <span className="absolute bottom-1 left-1 flex size-6 items-center justify-center rounded-full text-white shadow" style={{ background: "var(--accent)" }}>
-                    <Check className="size-4" strokeWidth={3} />
-                  </span>
-                </>
-              ) : (
-                <span className="flex size-full items-center justify-center text-3xl font-black" style={{ color: "var(--ink)", opacity: now ? .9 : .45 }}>{i + 1}</span>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </div>
   );
 }
 
@@ -824,7 +810,7 @@ function DoneScreen({ config, result, onReset, onRetryUpload }: {
             <p className="text-right text-base font-bold" style={{ color: "var(--ink)" }}>💌 {polaroid ? "רוצים לכתוב משהו על התמונה?" : "רוצים להשאיר ברכה?"}</p>
             <div className="flex gap-2">
               <input value={msg} maxLength={polaroid ? MAX_BLESSING : 280} disabled={!ready || sending}
-                placeholder={polaroid ? "כתבו ברכה על הפולארויד ✍️" : "כתבו ברכה קצרה לאמה 💌"}
+                placeholder={polaroid ? "כתבו ברכה על הפולארויד ✍️" : `כתבו ברכה קצרה ל${config.celebrant_name} 💌`}
                 onFocus={bump} onChange={(e) => { setMsg(e.target.value); bump(); }}
                 onKeyDown={(e) => e.key === "Enter" && sendBlessing()}
                 className="h-16 min-w-0 flex-1 rounded-2xl border-2 bg-white px-4 text-xl text-slate-800 outline-none transition focus:shadow-[0_0_0_4px_color-mix(in_srgb,var(--accent)_30%,transparent)] disabled:opacity-50"

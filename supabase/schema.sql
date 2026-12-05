@@ -421,3 +421,40 @@ grant execute on function public.queue_status(uuid)        to anon, authenticate
 grant execute on function public.queue_leave(uuid)         to anon, authenticated;
 grant execute on function public.queue_claim(uuid, text)   to anon, authenticated;
 grant execute on function public.queue_finish(uuid, text)  to anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- 7. Birthday child's name + prompt bank + named queue entries
+-- ---------------------------------------------------------------------
+alter table public.booth_config add column if not exists celebrant_name text not null default 'אמה';
+alter table public.booth_config drop constraint if exists booth_config_celebrant_name_check;
+alter table public.booth_config add constraint booth_config_celebrant_name_check check (char_length(celebrant_name) between 1 and 40);
+
+-- prompts is now a BANK (each session draws different ones); upgrade the old fixed 4-prompt default
+alter table public.booth_config alter column prompts set default '["חיוך הכי גדול שיש! 😁", "פרצוף מפחיד! 👻", "צוחקים בקול! 😂", "פרצוף מופתע! 😲", "כולם מתחבקים! 🤗", "פוזה של כוכבי קולנוע! 🌟", "פרצוף של אריה! 🦁", "נשיקה לאוויר! 😘", "עושים פרצוף עצוב 😢", "מצביעים על החוגגת! 👉", "ידיים למעלה, חוגגים! 🙌", "פרצוף מטורף! 🤪", "פוזה של דוגמנים 💃", "עושים לב עם הידיים 🫶", "פרצוף כועס! 😠", "כולם קופצים! 🦘", "מחזיקים עוגה דמיונית 🎂", "פרצוף של חתול 🐱", "לשון בחוץ! 😛", "עיניים עצומות... ופוקחים! 👀", "פוזה של גיבורי על 🦸", "סלפי של חברים הכי טובים 🤳", "מעמידים פנים שישנים 😴", "פרצוף של מדען מטורף 🧪", "כולם עושים V ✌️", "פרצוף מצחיק עם הלחיים 🐡", "פוזה של רוקנרול 🎸", "מחיאות כפיים לחוגגת! 👏", "מסתכלים למעלה, מופתעים ☝️", "פרצוף של בייבי 👶", "רוקדים! 🕺", "פוזה של מלכה ונסיכים 👑"]'::jsonb;
+update public.booth_config set prompts = '["חיוך הכי גדול שיש! 😁", "פרצוף מפחיד! 👻", "צוחקים בקול! 😂", "פרצוף מופתע! 😲", "כולם מתחבקים! 🤗", "פוזה של כוכבי קולנוע! 🌟", "פרצוף של אריה! 🦁", "נשיקה לאוויר! 😘", "עושים פרצוף עצוב 😢", "מצביעים על החוגגת! 👉", "ידיים למעלה, חוגגים! 🙌", "פרצוף מטורף! 🤪", "פוזה של דוגמנים 💃", "עושים לב עם הידיים 🫶", "פרצוף כועס! 😠", "כולם קופצים! 🦘", "מחזיקים עוגה דמיונית 🎂", "פרצוף של חתול 🐱", "לשון בחוץ! 😛", "עיניים עצומות... ופוקחים! 👀", "פוזה של גיבורי על 🦸", "סלפי של חברים הכי טובים 🤳", "מעמידים פנים שישנים 😴", "פרצוף של מדען מטורף 🧪", "כולם עושים V ✌️", "פרצוף מצחיק עם הלחיים 🐡", "פוזה של רוקנרול 🎸", "מחיאות כפיים לחוגגת! 👏", "מסתכלים למעלה, מופתעים ☝️", "פרצוף של בייבי 👶", "רוקדים! 🕺", "פוזה של מלכה ונסיכים 👑"]'::jsonb
+ where prompts = '["חייכו גדול! 😁","פרצוף מצחיק! 🤪","כולם מתחבקים! 🤗","פוזה של כוכבים! ⭐"]'::jsonb;
+alter table public.booth_config drop constraint if exists booth_config_prompts_bank_check;
+alter table public.booth_config add constraint booth_config_prompts_bank_check
+  check (jsonb_array_length(prompts) between 1 and 80);
+
+-- a name is required to join the line (so everyone sees who is before whom)
+create or replace function public.queue_join(p_name text) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_entry uuid; v_token uuid; v_name text := left(btrim(coalesce(p_name, '')), 40);
+begin
+  if not coalesce((select queue_enabled from public.booth_config where id = 1), false) then
+    raise exception 'queue_closed' using errcode = 'P0001';
+  end if;
+  if v_name = '' then
+    raise exception 'name_required' using errcode = 'P0001';
+  end if;
+  if (select count(*) from public.booth_queue where status = 'waiting') >= 150 then
+    raise exception 'queue_full' using errcode = 'P0001';
+  end if;
+  insert into public.booth_queue (name) values (v_name) returning id into v_entry;
+  insert into public.booth_queue_tokens (entry_id) values (v_entry) returning token into v_token;
+  perform public.queue_tick();
+  return json_build_object('entry_id', v_entry, 'token', v_token);
+end $$;
+revoke all on function public.queue_join(text) from public;
+grant execute on function public.queue_join(text) to anon, authenticated;

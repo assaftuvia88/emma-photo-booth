@@ -171,7 +171,7 @@ export default function GuestPage() {
           <div className="animate-rise space-y-3 rounded-3xl p-4 shadow-lg" style={{ background: "var(--banner)", boxShadow: "0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent), 0 14px 34px -16px rgb(0 0 0 / .35)" }}>
             <p className="text-lg font-black" style={{ color: "var(--ink)" }}>{polaroid ? "✍️ כתבו ברכה, והיא תיכתב על הפולארויד" : "💌 כתבו ברכה, והיא תופיע לצד התמונה בספר האלבום"}</p>
             <textarea value={text} autoFocus rows={3} maxLength={polaroid ? MAX_BLESSING : 280} onChange={(e) => setText(e.target.value)}
-              placeholder={polaroid ? "מזל טוב אמה! 💕" : "כתבו כאן את הברכה…"}
+              placeholder={polaroid ? `מזל טוב ${config.celebrant_name}! 💕` : "כתבו כאן את הברכה…"}
               className="w-full resize-none rounded-2xl border-2 bg-white p-3 text-2xl leading-snug text-slate-800 outline-none transition focus:shadow-[0_0_0_4px_color-mix(in_srgb,var(--accent)_30%,transparent)]"
               style={{ borderColor: "var(--accent)", fontFamily: blessingFont }} />
             <div className="flex items-center justify-between text-xs" style={{ color: "var(--ink)", opacity: .7 }}>

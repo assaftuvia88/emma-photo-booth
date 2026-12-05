@@ -9,7 +9,7 @@ import {
 import { Chips, ColorInput, Field, input, Section, Slider, Toggle } from "./ui";
 import QueuePanel from "./QueuePanel";
 
-const SAMPLE_BLESSING = "מזל טוב אמה! שתמיד תחייכי ככה 💕";
+const SAMPLE_BLESSING = "מזל טוב! שתמיד תחייכי ככה 💕";
 
 export default function DesignTab({ pin, saved }: { pin: string; saved: BoothConfig }) {
   const [draft, setDraft] = useState<BoothConfig>(saved);
@@ -21,6 +21,7 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
   const [newPin, setNewPin] = useState("");
   const [showBlessing, setShowBlessing] = useState(true);
   const [sampleBlessing, setSampleBlessing] = useState(SAMPLE_BLESSING);
+  const [promptText, setPromptText] = useState(saved.prompts.join("\n"));
   const fileRef = useRef<HTMLInputElement>(null);
 
   // the album cover is edited (and saved) in its own tab
@@ -266,6 +267,10 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
           <Field label="כותרת האירוע">
             <input className={input} value={draft.event_title} maxLength={120} onChange={(e) => set("event_title", e.target.value)} />
           </Field>
+          <Field label="שם החוגג/ת">
+            <input className={input} value={draft.celebrant_name} maxLength={40} placeholder="אמה"
+              onChange={(e) => set("celebrant_name", e.target.value)} />
+          </Field>
           <Field label="כותרת משנה (אופציונלי)">
             <input className={input} value={draft.event_subtitle} maxLength={160} placeholder="למשל: 13.12.2026 · אולמי הגן" onChange={(e) => set("event_subtitle", e.target.value)} />
           </Field>
@@ -279,17 +284,17 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
               ))}
             </div>
           </Field>
-          <div className="space-y-2">
-            <span className="text-sm font-medium text-slate-600">הנחיות לאורחים לפני כל צילום (לפי הסדר, לכל העיצובים)</span>
-            {[0, 1, 2, 3].map((i) => (
-              <div key={i} className="flex items-center gap-2">
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-violet-100 text-sm font-bold text-violet-700">{i + 1}</span>
-                <input className={input} value={draft.prompts[i] ?? ""} maxLength={120}
-                  onChange={(e) => { const p = [...draft.prompts]; p[i] = e.target.value; set("prompts", p); }} />
-              </div>
-            ))}
-            <p className="text-xs text-slate-400">פולארויד ותמונה בודדת משתמשים בהנחיה 1, סטריפ ב-1–3, קולאז&apos; ב-1–4.</p>
-          </div>
+          <Field label="בנק הנחיות לצילום (שורה לכל הנחיה)" hint={`${draft.prompts.length} הנחיות`}>
+            <textarea className={`${input} min-h-56 leading-relaxed`} dir="rtl" value={promptText}
+              onChange={(e) => {
+                setPromptText(e.target.value);
+                const bank = e.target.value.split("\n").map((l) => l.trim()).filter(Boolean).slice(0, 80);
+                if (bank.length) set("prompts", bank);
+              }} />
+          </Field>
+          <p className="-mt-2 text-xs text-slate-400">
+            בכל צילום מוגרלת הנחיה אחרת מהבנק, בלי חזרות באותו סשן. ההנחיות מופיעות בטלפון של המצטלם, והטאבלט נשאר נקי.
+          </p>
         </Section>
 
         <Section title="⚙️ התנהגות העמדה">

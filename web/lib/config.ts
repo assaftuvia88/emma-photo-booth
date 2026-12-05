@@ -21,6 +21,8 @@ export interface BoothConfig {
   photo_gap: number;
   corner_radius: number;
   prompts: string[];
+  /** the birthday child's name — used in the idle animation, blessings and copy */
+  celebrant_name: string;
   countdown_seconds: number;
   auto_reset_seconds: number;
   enable_gif: boolean;
@@ -98,12 +100,42 @@ export const SESSION_COLUMNS =
 export const displayImage = (s: Pick<PhotoSession, "blessing_image_url" | "final_image_url">) =>
   s.blessing_image_url ?? s.final_image_url;
 
+/** Bank of shot prompts. Each session draws different ones at random (no repeats within a session). */
 export const DEFAULT_PROMPTS = [
-  "חייכו גדול! 😁",
-  "פרצוף מצחיק! 🤪",
+  "חיוך הכי גדול שיש! 😁",
+  "פרצוף מפחיד! 👻",
+  "צוחקים בקול! 😂",
+  "פרצוף מופתע! 😲",
   "כולם מתחבקים! 🤗",
-  "פוזה של כוכבים! ⭐",
+  "פוזה של כוכבי קולנוע! 🌟",
+  "פרצוף של אריה! 🦁",
+  "נשיקה לאוויר! 😘",
+  "עושים פרצוף עצוב 😢",
+  "מצביעים על החוגגת! 👉",
+  "ידיים למעלה, חוגגים! 🙌",
+  "פרצוף מטורף! 🤪",
+  "פוזה של דוגמנים 💃",
+  "עושים לב עם הידיים 🫶",
+  "פרצוף כועס! 😠",
+  "כולם קופצים! 🦘",
+  "מחזיקים עוגה דמיונית 🎂",
+  "פרצוף של חתול 🐱",
+  "לשון בחוץ! 😛",
+  "עיניים עצומות... ופוקחים! 👀",
+  "פוזה של גיבורי על 🦸",
+  "סלפי של חברים הכי טובים 🤳",
+  "מעמידים פנים שישנים 😴",
+  "פרצוף של מדען מטורף 🧪",
+  "כולם עושים V ✌️",
+  "פרצוף מצחיק עם הלחיים 🐡",
+  "פוזה של רוקנרול 🎸",
+  "מחיאות כפיים לחוגגת! 👏",
+  "מסתכלים למעלה, מופתעים ☝️",
+  "פרצוף של בייבי 👶",
+  "רוקדים! 🕺",
+  "פוזה של מלכה ונסיכים 👑",
 ];
+
 
 export const DEFAULT_CONFIG: BoothConfig = {
   id: 1,
@@ -123,6 +155,7 @@ export const DEFAULT_CONFIG: BoothConfig = {
   photo_gap: 24,
   corner_radius: 16,
   prompts: DEFAULT_PROMPTS,
+  celebrant_name: "אמה",
   countdown_seconds: 3,
   auto_reset_seconds: 25,
   enable_gif: true,
@@ -229,8 +262,9 @@ export const isLayout = (v: unknown): v is LayoutMode => LAYOUTS.includes(v as L
 
 export function normalizeConfig(raw: Partial<BoothConfig> | null | undefined): BoothConfig {
   const c = { ...DEFAULT_CONFIG, ...(raw ?? {}) } as BoothConfig;
-  const p = Array.isArray(c.prompts) ? c.prompts.map(String) : [];
-  c.prompts = [0, 1, 2, 3].map((i) => p[i] ?? DEFAULT_PROMPTS[i]);
+  const p = Array.isArray(c.prompts) ? c.prompts.map((x) => String(x ?? "").trim()).filter(Boolean) : [];
+  c.prompts = p.length ? p : DEFAULT_PROMPTS;
+  c.celebrant_name = (typeof c.celebrant_name === "string" && c.celebrant_name.trim()) || "אמה";
   const en = Array.isArray(c.enabled_layouts) ? c.enabled_layouts.filter(isLayout) : [];
   c.enabled_layouts = en.length ? Array.from(new Set(en)) : [isLayout(c.layout_mode) ? c.layout_mode : "collage_2x2"];
   c.layout_templates = c.layout_templates && typeof c.layout_templates === "object" ? c.layout_templates : {};
@@ -269,4 +303,14 @@ const ID_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
 export function newSessionId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(8));
   return Array.from(bytes, (b) => ID_ALPHABET[b % ID_ALPHABET.length]).join("");
+}
+
+/** n different prompts for one session, in random order (repeats only if the bank is smaller than n). */
+export function pickPrompts(bank: string[], n: number): string[] {
+  const pool = bank.length ? [...bank] : [...DEFAULT_PROMPTS];
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return Array.from({ length: n }, (_, i) => pool[i % pool.length]);
 }

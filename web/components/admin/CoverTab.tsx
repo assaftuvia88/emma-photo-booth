@@ -113,7 +113,7 @@ export default function CoverTab({ pin, saved }: { pin: string; saved: BoothConf
               <button type="button" onClick={() => set("image_url", null)} className="btn px-3 text-rose-600 hover:bg-rose-50"><Trash2 className="size-4" /> הסרה</button>
             )}
           </div>
-          <p className="text-xs text-slate-400">למשל תמונה של אמה. בסגנון קלאסי היא מופיעה בחלון מקושת, ובסגנון ״תמונה״ היא ממלאת את כל הכריכה.</p>
+          <p className="text-xs text-slate-400">למשל תמונה של {saved.celebrant_name}. בסגנון קלאסי היא מופיעה בחלון מקושת, ובסגנון ״תמונה״ היא ממלאת את כל הכריכה.</p>
         </Section>
 
         <Section title="✍️ טקסטים">
