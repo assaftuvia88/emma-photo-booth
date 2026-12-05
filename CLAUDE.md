@@ -7,7 +7,7 @@ and guests get a QR code to their personal page. There is no backend besides Nex
 ## Repository layout
 ```
 CLAUDE.md                     ← this file (rules for every agent)
-.claude/agents/*.md           ← specialist sub-agents (architect → frontend-canvas → supabase-security → verifier)
+.claude/agents/*.md           ← specialist sub-agents (architect → frontend-canvas → ux-ui → supabase-security → verifier)
 docs/ARCHITECTURE.md          ← contracts owned by the architect agent
 supabase/schema.sql           ← the single, idempotent SQL file (tables, RLS, Realtime, Storage)
 web/                          ← the Next.js app (all npm commands run here)
