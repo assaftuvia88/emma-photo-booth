@@ -1,5 +1,5 @@
 "use client";
-import { ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ReactNode, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
 
 /**
@@ -61,19 +61,19 @@ export default function Book({ pages, controlsColor = "currentColor", reserveTop
   const [pos, setPos] = useState(0);
   const [flip, setFlip] = useState<Flip | null>(null);
   const [run, setRun] = useState(false);
+  // mirrors `flip` for the double-turn guard; written only in event handlers / timers (never during render)
   const flipRef = useRef<Flip | null>(null);
-  flipRef.current = flip;
 
-  // keep position valid when pages are added live or the mode changes
-  useEffect(() => { setPos((p) => Math.min(p, K)); }, [K]);
-  const prevSpread = useRef(spread);
-  useEffect(() => {
-    if (prevSpread.current === spread) return;
-    setPos((p) => (spread ? Math.ceil(p / 2) : Math.max(0, p * 2 - 1)));
-    prevSpread.current = spread;
-  }, [spread]);
+  // keep position valid when pages are added live or the mode changes (adjusted while rendering, not in an effect)
+  const [prevSpread, setPrevSpread] = useState(spread);
+  if (prevSpread !== spread) {
+    setPrevSpread(spread);
+    setPos((p) => Math.min(K, spread ? Math.ceil(p / 2) : Math.max(0, p * 2 - 1)));
+  } else if (pos > K) {
+    setPos(K);
+  }
 
-  const turn = useCallback((dir: 1 | -1) => {
+  const turn = (dir: 1 | -1) => {
     if (flipRef.current) return;
     const s = pos, t = s + dir;
     if (t < 0 || t > K) return;
@@ -87,23 +87,25 @@ export default function Book({ pages, controlsColor = "currentColor", reserveTop
         ? { dir, target: t, under: { single: S[t] }, leaf: { front: S[s], back: blank, origin: "right", x: 0, from: 0, to: 180 } }
         : { dir, target: t, under: { single: S[s] }, leaf: { front: S[t], back: blank, origin: "right", x: 0, from: 180, to: 0 } };
     }
+    flipRef.current = f;
     setRun(false);
     setFlip(f);
     requestAnimationFrame(() => requestAnimationFrame(() => setRun(true)));
-    setTimeout(() => { setPos(t); setFlip(null); setRun(false); }, FLIP_MS + 30);
-  }, [pos, K, spread, pageW]); // eslint-disable-line react-hooks/exhaustive-deps
+    setTimeout(() => { flipRef.current = null; setPos(t); setFlip(null); setRun(false); }, FLIP_MS + 30);
+  };
 
   const jump = (t: number) => { if (!flipRef.current) setPos(Math.max(0, Math.min(K, t))); };
 
-  // keyboard (RTL: ← = next page)
+  // keyboard (RTL: ← = next page); the effect event always sees the latest pages/position
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    if (e.key === "ArrowLeft" || e.key === "PageDown") turn(1);
+    if (e.key === "ArrowRight" || e.key === "PageUp") turn(-1);
+  });
   useEffect(() => {
-    const on = (e: KeyboardEvent) => {
-      if (e.key === "ArrowLeft" || e.key === "PageDown") turn(1);
-      if (e.key === "ArrowRight" || e.key === "PageUp") turn(-1);
-    };
+    const on = (e: KeyboardEvent) => onKey(e);
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
-  }, [turn]);
+  }, []);
 
   // swipe: drag toward the right = forward (lifting the left page over)
   const touch = useRef<{ x: number; y: number } | null>(null);

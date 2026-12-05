@@ -22,14 +22,20 @@ export default function GalleryTab({ pin }: { pin: string }) {
     return d;
   }, [pin]);
 
-  const load = useCallback(async () => {
-    try { setSessions((await call("PUT")).sessions); setErr(null); }
-    catch (e) { setErr((e as Error).message); }
-    finally { setLoading(false); }
-  }, [call]);
+  // every refresh request bumps `tick`; the fetch effect below ignores answers that arrive after a newer request
+  const [tick, setTick] = useState(0);
+  const load = useCallback(() => setTick((t) => t + 1), []);
 
   useEffect(() => {
-    load();
+    let alive = true;
+    call("PUT")
+      .then((d) => { if (alive) { setSessions(d.sessions); setErr(null); } })
+      .catch((e) => { if (alive) setErr((e as Error).message); })
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, [call, tick]);
+
+  useEffect(() => {
     const sb = supabase();
     const ch = sb.channel("admin-sessions")
       .on("postgres_changes", { event: "*", schema: "public", table: "photo_sessions" }, () => load())

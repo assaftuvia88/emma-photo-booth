@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { AlertTriangle, Camera, Check, Loader2, Maximize, RefreshCw, Send } from "lucide-react";
@@ -11,7 +11,7 @@ import { makeGif } from "@/lib/gif";
 import { beep, shutter, unlockAudio } from "@/lib/beep";
 import { useBoothConfig, useThemeVars } from "@/lib/hooks";
 import { BUCKET, supabase } from "@/lib/supabase";
-import { BoothPhase, EV_STATUS, EV_TRIGGER, REMOTE_CHANNEL } from "@/lib/remote";
+import { BoothPhase, BoothStatus, EV_STATUS, EV_TRIGGER, REMOTE_CHANNEL } from "@/lib/remote";
 
 /** Keys sent by Bluetooth presentation clickers / page-turner remotes. */
 const TRIGGER_KEYS = new Set(["Enter", " ", "Spacebar", "ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown", "PageDown", "PageUp"]);
@@ -62,7 +62,6 @@ export default function BoothPage() {
   const [result, setResult] = useState<Result | null>(null);
   const [choice, setChoice] = useState(0); // selected design when several are enabled
   const choiceRef = useRef(0);
-  choiceRef.current = choice;
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -73,11 +72,18 @@ export default function BoothPage() {
   const aliveRef = useRef(true);
   const pendingRef = useRef<Pending | null>(null);
   const chanRef = useRef<RealtimeChannel | null>(null);
-  const runLayoutRef = useRef<LayoutMode | null>(null);
-  configRef.current = config;
-  phaseRef.current = phase;
+  const [runLayout, setRunLayout] = useState<LayoutMode | null>(null); // design of the session being shot
 
-  useEffect(() => () => { aliveRef.current = false; }, []);
+  // Mirror the latest committed state into refs for the async session loop and the window/Broadcast handlers.
+  // Done in a layout effect (right after commit, before any later event) instead of during render.
+  useLayoutEffect(() => {
+    choiceRef.current = choice;
+    configRef.current = config;
+    phaseRef.current = phase;
+  });
+
+  // set (not just cleared) here so React Strict Mode's mount → unmount → mount in dev leaves it true
+  useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; }; }, []);
 
   // ---------- preload overlay PNG + fonts whenever the design changes ----------
   useEffect(() => {
@@ -128,8 +134,9 @@ export default function BoothPage() {
   }, [startCamera]);
 
   // keep the screen awake
+  const awake = phase !== "setup";
   useEffect(() => {
-    if (phase === "setup") return;
+    if (!awake) return;
     type WL = { release: () => Promise<void> };
     let lock: WL | null = null;
     const req = async () => {
@@ -139,7 +146,7 @@ export default function BoothPage() {
     const onVis = () => document.visibilityState === "visible" && req();
     document.addEventListener("visibilitychange", onVis);
     return () => { document.removeEventListener("visibilitychange", onVis); lock?.release().catch(() => {}); };
-  }, [phase === "setup"]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [awake]);
 
   const activate = async () => {
     unlockAudio();
@@ -207,7 +214,6 @@ export default function BoothPage() {
     const layouts = live.enabled_layouts;
     const layout = requested && layouts.includes(requested) ? requested : layouts[Math.min(choiceRef.current, layouts.length - 1)];
     const cfg = resolveLayout(live, layout);
-    runLayoutRef.current = layout;
     if (phaseRef.current !== "ready" && phaseRef.current !== "done") return;
     if (phaseRef.current === "done" && pendingRef.current) return; // never drop an un-uploaded session
     busyRef.current = true;
@@ -218,6 +224,7 @@ export default function BoothPage() {
       const caps: Img[] = [];
       setResult((r) => { if (r) URL.revokeObjectURL(r.localUrl); return null; });
       setThumbs([]);
+      setRunLayout(layout);
       setPhase("shooting");
 
       for (let i = 0; i < n; i++) {
@@ -294,35 +301,36 @@ export default function BoothPage() {
   }, []);
 
   // ---------- triggers: Bluetooth clicker / keyboard ----------
+  // an effect event: registered once, but always runs with the latest `activate` / `backToReady` / `runSession`
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    const t = e.target as HTMLElement | null;
+    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+    if (!TRIGGER_KEYS.has(e.key) || e.repeat) return;
+    e.preventDefault();
+    if (phaseRef.current === "setup") { activate(); return; }
+    const count = configRef.current?.enabled_layouts.length ?? 1;
+    if (count > 1) {
+      // several designs: the next guest should pick first
+      if (phaseRef.current === "done") { backToReady(); return; }
+      if (phaseRef.current === "ready" && SELECT_NEXT.has(e.key)) { setChoice((c) => (c + 1) % count); return; }
+      if (phaseRef.current === "ready" && SELECT_PREV.has(e.key)) { setChoice((c) => (c - 1 + count) % count); return; }
+    }
+    runSession();
+  });
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
-      if (!TRIGGER_KEYS.has(e.key) || e.repeat) return;
-      e.preventDefault();
-      if (phaseRef.current === "setup") { activate(); return; }
-      const count = configRef.current?.enabled_layouts.length ?? 1;
-      if (count > 1) {
-        // several designs: the next guest should pick first
-        if (phaseRef.current === "done") { backToReady(); return; }
-        if (phaseRef.current === "ready" && SELECT_NEXT.has(e.key)) { setChoice((c) => (c + 1) % count); return; }
-        if (phaseRef.current === "ready" && SELECT_PREV.has(e.key)) { setChoice((c) => (c - 1 + count) % count); return; }
-      }
-      runSession();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [runSession, backToReady]); // eslint-disable-line react-hooks/exhaustive-deps
+    const on = (e: KeyboardEvent) => onKey(e);
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, []);
 
   // ---------- trigger: /remote via Supabase Realtime Broadcast ----------
-  const runRef = useRef(runSession);
-  runRef.current = runSession;
+  const onRemoteTrigger = useEffectEvent((layout: LayoutMode | undefined) => { runSession(layout); });
   useEffect(() => {
     const sb = supabase();
     const ch = sb.channel(REMOTE_CHANNEL, { config: { broadcast: { self: false } } })
       .on("broadcast", { event: EV_TRIGGER }, ({ payload }) => {
         const l = (payload as { layout?: string } | undefined)?.layout;
-        runRef.current(isLayout(l) ? l : undefined);
+        onRemoteTrigger(isLayout(l) ? l : undefined);
       })
       .subscribe();
     chanRef.current = ch;
@@ -330,15 +338,16 @@ export default function BoothPage() {
   }, []);
 
   // tell the remote what the booth is doing (on change + heartbeat for late joiners)
-  const statusRef = useRef({});
   const layouts = config?.enabled_layouts ?? [];
   const selected = layouts[Math.min(choice, Math.max(0, layouts.length - 1))];
-  statusRef.current = {
+  const status: BoothStatus = {
     phase, shot: shotIdx + 1, total: shotCount(result?.layout ?? selected ?? "collage_2x2"), sessionId: result?.id ?? null,
     layouts: layouts.map((l) => ({ value: l, label: layoutLabel(l) })), selected,
   };
+  // the heartbeat always sends the latest status
+  const currentStatus = useEffectEvent(() => status);
   useEffect(() => {
-    const send = () => chanRef.current?.send({ type: "broadcast", event: EV_STATUS, payload: statusRef.current }).catch(() => {});
+    const send = () => chanRef.current?.send({ type: "broadcast", event: EV_STATUS, payload: currentStatus() }).catch(() => {});
     send();
     const t = setInterval(send, 10_000);
     return () => clearInterval(t);
@@ -348,7 +357,7 @@ export default function BoothPage() {
   if (error) return <div className="flex min-h-dvh items-center justify-center p-10 text-center text-rose-600">שגיאת חיבור: {error}</div>;
   if (!config) return <div className="event-theme flex min-h-dvh items-center justify-center"><Loader2 className="size-10 animate-spin" /></div>;
 
-  const activeLayout = (phase === "shooting" || phase === "processing") && runLayoutRef.current ? runLayoutRef.current : selected;
+  const activeLayout = (phase === "shooting" || phase === "processing") && runLayout ? runLayout : selected;
   const n = shotCount(activeLayout);
   const showCamera = phase === "setup" || phase === "ready" || phase === "shooting";
 

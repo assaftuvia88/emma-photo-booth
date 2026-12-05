@@ -1,22 +1,18 @@
 "use client";
 import { useEffect, useState } from "react";
 import { BoothConfig, normalizeConfig } from "./config";
-import { supabase } from "./supabase";
+import { supabase, supabaseEnvError } from "./supabase";
 
 /** Loads booth_config (id=1) and keeps it live via Supabase Realtime. */
 export function useBoothConfig(): { config: BoothConfig | null; error: string | null } {
   const [config, setConfig] = useState<BoothConfig | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // missing env vars are known up front (they are inlined at build time), so no effect is needed for that case
+  const [error, setError] = useState<string | null>(supabaseEnvError);
 
   useEffect(() => {
+    if (supabaseEnvError()) return;
     let alive = true;
-    let sb;
-    try {
-      sb = supabase();
-    } catch (e) {
-      setError((e as Error).message);
-      return;
-    }
+    const sb = supabase();
     const load = async () => {
       const { data, error } = await sb.from("booth_config").select("*").eq("id", 1).single();
       if (!alive) return;

@@ -15,18 +15,23 @@ export default function CompositionCanvas({ config, photos, blessing, className 
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const samples = useMemo<Img[] | null>(() => (typeof document === "undefined" ? null : samplePhotos()), []);
-  const [overlay, setOverlay] = useState<Img | null>(null);
+  const [loaded, setLoaded] = useState<{ url: string; img: Img | null } | null>(null);
   const [fontTick, setFontTick] = useState(0);
   const [W, H] = DIMENSIONS[config.aspect_ratio];
   const imgs = photos?.length ? photos : samples;
 
+  // the overlay PNG, only while it belongs to the current design (derived, so no reset in an effect is needed)
+  const overlayUrl = config.frame_style === "custom_png" ? config.custom_overlay_url : null;
+  const overlay = overlayUrl && loaded?.url === overlayUrl ? loaded.img : null;
+
   useEffect(() => {
+    if (!overlayUrl) return;
     let alive = true;
-    if (config.frame_style === "custom_png" && config.custom_overlay_url) {
-      loadImage(config.custom_overlay_url).then((im) => alive && setOverlay(im)).catch(() => alive && setOverlay(null));
-    } else setOverlay(null);
+    loadImage(overlayUrl)
+      .then((img) => { if (alive) setLoaded({ url: overlayUrl, img }); })
+      .catch(() => { if (alive) setLoaded({ url: overlayUrl, img: null }); });
     return () => { alive = false; };
-  }, [config.frame_style, config.custom_overlay_url]);
+  }, [overlayUrl]);
 
   // make sure the chosen web fonts are loaded before drawing text on the canvas
   useEffect(() => {

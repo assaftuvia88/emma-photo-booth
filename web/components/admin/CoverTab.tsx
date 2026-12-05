@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Check, ImagePlus, Loader2, RotateCcw, Save, Trash2 } from "lucide-react";
 import { BackCover, FrontCover } from "@/components/album/Covers";
 import { AlbumCover, BoothConfig, COVER_FONTS, COVER_STYLES, normalizeConfig } from "@/lib/config";
@@ -22,11 +22,14 @@ export default function CoverTab({ pin, saved }: { pin: string; saved: BoothConf
   const fileRef = useRef<HTMLInputElement>(null);
   const dirty = JSON.stringify(cover) !== JSON.stringify(base);
 
-  useEffect(() => {
+  // a newer saved cover arrived (Realtime / after save): adopt it unless the admin has unsaved edits.
+  // Adjusting state while rendering (instead of in an effect) avoids a stale extra render.
+  const [prevSaved, setPrevSaved] = useState(saved.album_cover);
+  if (saved.album_cover !== prevSaved) {
+    setPrevSaved(saved.album_cover);
     if (!dirty) setCover(saved.album_cover);
     setBase(saved.album_cover);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [saved.album_cover]);
+  }
 
   const set = <K extends keyof AlbumCover>(k: K, v: AlbumCover[K]) => setCover((c) => ({ ...c, [k]: v }));
 

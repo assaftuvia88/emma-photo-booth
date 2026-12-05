@@ -1,20 +1,25 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Lock, Loader2 } from "lucide-react";
 
 const KEY = "booth_admin_pin";
 
+/* The PIN lives in sessionStorage; read it as an external store so the server render (no storage)
+   and the first client render agree, and the stored PIN is picked up right after hydration. */
+const listeners = new Set<() => void>();
+const subscribe = (cb: () => void) => { listeners.add(cb); return () => { listeners.delete(cb); }; };
+const readPin = () => sessionStorage.getItem(KEY);
+const serverPin = () => undefined; // "not known yet" → render nothing until hydrated
+const writePin = (v: string | null) => {
+  if (v === null) sessionStorage.removeItem(KEY); else sessionStorage.setItem(KEY, v);
+  listeners.forEach((l) => l());
+};
+
 export default function PinGate({ children }: { children: (pin: string, logout: () => void) => React.ReactNode }) {
-  const [pin, setPin] = useState<string | null>(null);
-  const [ready, setReady] = useState(false);
+  const pin = useSyncExternalStore<string | null | undefined>(subscribe, readPin, serverPin);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-
-  useEffect(() => {
-    setPin(sessionStorage.getItem(KEY));
-    setReady(true);
-  }, []);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -24,15 +29,15 @@ export default function PinGate({ children }: { children: (pin: string, logout: 
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pin: input }),
       });
       const d = await r.json();
-      if (r.ok && d.ok) { sessionStorage.setItem(KEY, input); setPin(input); }
+      if (r.ok && d.ok) writePin(input);
       else { setErr(d.error ?? "קוד שגוי"); setInput(""); }
     } catch { setErr("אין חיבור לשרת"); }
     finally { setBusy(false); }
   };
 
-  const logout = () => { sessionStorage.removeItem(KEY); setPin(null); setInput(""); };
+  const logout = () => { writePin(null); setInput(""); };
 
-  if (!ready) return null;
+  if (pin === undefined) return null;
   if (pin) return <>{children(pin, logout)}</>;
 
   return (

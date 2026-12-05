@@ -4,7 +4,7 @@ import type { RealtimeChannel } from "@supabase/supabase-js";
 import { Camera, Loader2, Wifi, WifiOff } from "lucide-react";
 import { useBoothConfig, useThemeVars } from "@/lib/hooks";
 import { supabase } from "@/lib/supabase";
-import { BoothStatus, EV_STATUS, EV_TRIGGER, REMOTE_CHANNEL } from "@/lib/remote";
+import { BoothStatus, EV_STATUS, EV_TRIGGER, REMOTE_CHANNEL, triggerPayload } from "@/lib/remote";
 
 const LABELS: Record<BoothStatus["phase"], string> = {
   setup: "העמדה ממתינה להפעלה במגע על ה-iPad",
@@ -39,7 +39,7 @@ export default function RemotePage() {
     if (!chan.current || !connected) return;
     setPressed(true);
     navigator.vibrate?.(40);
-    await chan.current.send({ type: "broadcast", event: EV_TRIGGER, payload: { at: Date.now(), layout } }).catch(() => {});
+    await chan.current.send({ type: "broadcast", event: EV_TRIGGER, payload: triggerPayload(layout) }).catch(() => {});
     setTimeout(() => setPressed(false), 600);
   };
 

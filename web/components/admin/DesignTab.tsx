@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Check, KeyRound, Loader2, Pencil, RotateCcw, Save, Upload } from "lucide-react";
 import CompositionCanvas from "@/components/CompositionCanvas";
 import {
@@ -13,7 +13,7 @@ const SAMPLE_BLESSING = "מזל טוב אמה! שתמיד תחייכי ככה �
 export default function DesignTab({ pin, saved }: { pin: string; saved: BoothConfig }) {
   const [draft, setDraft] = useState<BoothConfig>(saved);
   const [base, setBase] = useState<BoothConfig>(saved);
-  const [editing, setEditing] = useState<LayoutMode>(saved.enabled_layouts[0]);
+  const [picked, setEditing] = useState<LayoutMode>(saved.enabled_layouts[0]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -25,14 +25,16 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
   // the album cover is edited (and saved) in its own tab
   const strip = (c: BoothConfig) => JSON.stringify({ ...c, updated_at: 0, album_cover: 0 });
   const dirty = strip(draft) !== strip(base);
-  useEffect(() => {
+  // a newer saved config arrived (Realtime / after save): adopt it unless the admin has unsaved edits.
+  // Adjusting state while rendering (instead of in an effect) avoids a stale extra render.
+  const [prevSaved, setPrevSaved] = useState(saved);
+  if (saved !== prevSaved) {
+    setPrevSaved(saved);
     if (!dirty) setDraft(saved);
     setBase(saved);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [saved]);
-  useEffect(() => {
-    if (!draft.enabled_layouts.includes(editing)) setEditing(draft.enabled_layouts[0]);
-  }, [draft.enabled_layouts, editing]);
+  }
+  // the design being edited; falls back to the first enabled one if it was switched off
+  const editing = draft.enabled_layouts.includes(picked) ? picked : draft.enabled_layouts[0];
 
   /** the effective design being edited */
   const view = useMemo(() => resolveLayout(draft, editing), [draft, editing]);
@@ -285,7 +287,7 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
                   onChange={(e) => { const p = [...draft.prompts]; p[i] = e.target.value; set("prompts", p); }} />
               </div>
             ))}
-            <p className="text-xs text-slate-400">פולארויד ותמונה בודדת משתמשים בהנחיה 1, סטריפ ב-1–3, קולאז' ב-1–4.</p>
+            <p className="text-xs text-slate-400">פולארויד ותמונה בודדת משתמשים בהנחיה 1, סטריפ ב-1–3, קולאז&apos; ב-1–4.</p>
           </div>
         </Section>
 
