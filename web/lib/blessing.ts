@@ -28,7 +28,7 @@ export async function stampPolaroidBlessing(opts: {
 }): Promise<string> {
   const { id, template, text } = opts;
   const shots = opts.shots ?? (await loadSessionImages(opts.rawUrls ?? []));
-  if (!shots.length) throw new Error("missing photos");
+  if (!shots.length) throw new Error("התמונות המקוריות חסרות");
   let overlay: Img | null = null;
   if (template.frame_style === "custom_png" && template.custom_overlay_url)
     overlay = await loadImage(template.custom_overlay_url).catch(() => null);

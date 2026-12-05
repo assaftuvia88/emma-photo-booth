@@ -260,5 +260,5 @@ export async function renderFinal(cfg: BoothConfig, shots: Img[], overlay: Img |
 
 export function canvasToBlob(c: HTMLCanvasElement, type = "image/jpeg", quality = 0.92): Promise<Blob> {
   return new Promise((resolve, reject) =>
-    c.toBlob((b) => (b ? resolve(b) : reject(new Error("toBlob failed"))), type, quality));
+    c.toBlob((b) => (b ? resolve(b) : reject(new Error("יצירת התמונה נכשלה"))), type, quality));
 }

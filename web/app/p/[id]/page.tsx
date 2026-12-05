@@ -32,17 +32,32 @@ export default function GuestPage() {
 
   useEffect(() => {
     if (!id) return;
+    let alive = true;
+    let shown = false; // a row is on screen: catch-up re-fetches must never flip it to "not found"
     const sb = supabase();
     const load = async () => {
       const { data } = await sb.from("photo_sessions").select(SESSION_COLUMNS).eq("id", id).maybeSingle();
-      if (data) setS(data as PhotoSession); else setMissing(true);
+      if (!alive) return;
+      if (data) { shown = true; setS(data as PhotoSession); setMissing(false); }
+      else if (!shown) setMissing(true); // first load only; a later successful load clears it again
     };
     load();
     const ch = sb.channel(`p-${id}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "photo_sessions", filter: `id=eq.${id}` },
-        (p) => { if (p.eventType !== "DELETE") { setS(p.new as PhotoSession); setMissing(false); } })
-      .subscribe();
-    return () => { sb.removeChannel(ch); };
+        (p) => { if (p.eventType !== "DELETE") { shown = true; setS(p.new as PhotoSession); setMissing(false); } })
+      .subscribe((status) => { if (status === "SUBSCRIBED") load(); }); // catch up after (re)connect
+
+    // iPads/phones drop websockets when asleep — refetch when we come back.
+    const onVis = () => { if (document.visibilityState === "visible") load(); };
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("online", load);
+
+    return () => {
+      alive = false;
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("online", load);
+      sb.removeChannel(ch);
+    };
   }, [id]);
 
   const polaroid = s?.layout_mode === "polaroid";
@@ -114,7 +129,7 @@ export default function GuestPage() {
         {view === "raw" && !editing ? (
           <div className="grid grid-cols-2 gap-3">
             {s.raw_photo_urls.map((u, i) => (
-              <button key={u} onClick={() => run(`raw${i}`, () => saveToGallery(u, `photo-${s.id}-${i + 1}.jpg`))} className="relative overflow-hidden rounded-2xl shadow-lg">
+              <button key={u} onClick={() => run(`raw${i}`, () => saveToGallery(u, `photo-${s.id}-${i + 1}.jpg`))} className="relative overflow-hidden rounded-2xl shadow-lg" aria-label={`הורדת תמונה ${i + 1}`}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={u} alt="" className="w-full" />
                 <span className="absolute bottom-2 left-2 rounded-full bg-black/50 p-2 text-white">

@@ -232,7 +232,7 @@ export default function BoothPage() {
         }
         setCount(null);
         const cap = capture();
-        if (!cap) throw new Error("camera not ready");
+        if (!cap) throw new Error("המצלמה עוד לא מוכנה");
         shutter();
         setFlash((f) => f + 1);
         caps.push(cap);
@@ -485,7 +485,7 @@ function CamError({ msg, onRetry }: { msg: string; onRetry: () => void }) {
     <div className="flex max-w-md items-center gap-3 rounded-2xl bg-rose-50 px-4 py-3 text-right text-sm text-rose-700 shadow">
       <AlertTriangle className="size-5 shrink-0" />
       <span className="flex-1">{msg}</span>
-      <button onClick={onRetry} className="rounded-lg bg-rose-600 p-2 text-white"><RefreshCw className="size-4" /></button>
+      <button onClick={onRetry} className="rounded-lg bg-rose-600 p-2 text-white" aria-label="נסו שוב" title="נסו שוב"><RefreshCw className="size-4" /></button>
     </div>
   );
 }
@@ -573,7 +573,7 @@ function DoneScreen({ config, result, onReset, onRetryUpload }: {
                 onKeyDown={(e) => e.key === "Enter" && sendBlessing()}
                 className="min-w-0 flex-1 rounded-2xl border-2 bg-white/90 px-4 py-3 text-lg text-slate-800 outline-none disabled:opacity-50"
                 style={{ borderColor: "var(--accent)", fontFamily: `"${config.blessing_font}", cursive` }} />
-              <button onClick={sendBlessing} disabled={sending || !msg.trim() || !ready} className="btn btn-accent px-4">
+              <button onClick={sendBlessing} disabled={sending || !msg.trim() || !ready} className="btn btn-accent px-4" aria-label="שליחת הברכה">
                 {sending ? <Loader2 className="size-5 animate-spin" /> : <Send className="size-5 -scale-x-100" />}
               </button>
             </div>
@@ -603,7 +603,7 @@ function FullscreenButton() {
   if (!show) return null;
   return (
     <button onClick={() => document.documentElement.requestFullscreen().catch(() => {})}
-      className="absolute left-3 top-3 z-30 rounded-full bg-black/20 p-2 text-white opacity-40 hover:opacity-90" title="מסך מלא">
+      className="absolute left-3 top-3 z-30 rounded-full bg-black/20 p-2 text-white opacity-40 hover:opacity-90" title="מסך מלא" aria-label="מסך מלא">
       <Maximize className="size-5" />
     </button>
   );

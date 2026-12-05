@@ -66,9 +66,13 @@ export default function AlbumPage() {
   const [busy, setBusy] = useState<string | null>(null);
 
   useEffect(() => {
+    let alive = true;
     const sb = supabase();
     const load = async () => {
-      const { data } = await sb.from("photo_sessions").select(SESSION_COLUMNS).order("created_at", { ascending: false }).limit(1000);
+      const { data, error } = await sb.from("photo_sessions").select(SESSION_COLUMNS).order("created_at", { ascending: false }).limit(1000);
+      if (!alive) return;
+      // a failed catch-up (e.g. still offline) keeps what is already shown
+      if (error) { setItems((xs) => xs ?? []); return; }
       setItems((data as PhotoSession[]) ?? []);
     };
     load();
@@ -86,8 +90,19 @@ export default function AlbumPage() {
           return xs.some((x) => x.id === row.id) ? xs.map((x) => (x.id === row.id ? row : x)) : [row, ...xs];
         });
       })
-      .subscribe((s) => s === "SUBSCRIBED" && load());
-    return () => { sb.removeChannel(ch); };
+      .subscribe((status) => { if (status === "SUBSCRIBED") load(); }); // catch up after (re)connect
+
+    // iPads drop websockets when asleep — refetch when we come back.
+    const onVis = () => { if (document.visibilityState === "visible") load(); };
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("online", load);
+
+    return () => {
+      alive = false;
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("online", load);
+      sb.removeChannel(ch);
+    };
   }, []);
 
   const n = items?.length ?? 0;
@@ -149,7 +164,7 @@ export default function AlbumPage() {
         <div className="masonry mx-auto max-w-7xl columns-2 px-3 pb-10 sm:columns-3 lg:columns-4">
           {items.map((s, i) => (
             <figure key={s.id} className="animate-pop overflow-hidden rounded-2xl shadow-lg" style={{ background: "var(--banner)" }}>
-              <button onClick={() => setOpen(i)} className="block w-full">
+              <button onClick={() => setOpen(i)} className="block w-full" aria-label={`הגדלת תמונה ${n - i}`}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={displayImage(s)!} alt="" loading="lazy" className="w-full" />
               </button>
@@ -169,17 +184,17 @@ export default function AlbumPage() {
       {cur && (
         <div className="fixed inset-0 z-50 flex flex-col bg-black/95 text-white" onClick={() => setOpen(null)}>
           <div className="flex items-center justify-between p-3" onClick={(e) => e.stopPropagation()}>
-            <button onClick={() => setOpen(null)} className="rounded-full p-2 hover:bg-white/10"><X className="size-7" /></button>
+            <button onClick={() => setOpen(null)} className="rounded-full p-2 hover:bg-white/10" aria-label="סגירה"><X className="size-7" /></button>
             <span className="text-sm opacity-60">{(open ?? 0) + 1} / {n}</span>
             <button onClick={() => dl(cur)} className="btn btn-accent px-4 py-2 text-sm">
               {busy === cur.id ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />} הורדה
             </button>
           </div>
           <div className="relative flex min-h-0 flex-1 items-center justify-center px-2" onClick={(e) => e.stopPropagation()}>
-            <button onClick={() => go(-1)} className="absolute right-2 z-10 rounded-full bg-white/10 p-3 hover:bg-white/20"><ChevronRight className="size-6" /></button>
+            <button onClick={() => go(-1)} className="absolute right-2 z-10 rounded-full bg-white/10 p-3 hover:bg-white/20" aria-label="התמונה הקודמת"><ChevronRight className="size-6" /></button>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img key={cur.id} src={displayImage(cur)!} alt="" className="animate-pop max-h-full max-w-full object-contain" />
-            <button onClick={() => go(1)} className="absolute left-2 z-10 rounded-full bg-white/10 p-3 hover:bg-white/20"><ChevronLeft className="size-6" /></button>
+            <button onClick={() => go(1)} className="absolute left-2 z-10 rounded-full bg-white/10 p-3 hover:bg-white/20" aria-label="התמונה הבאה"><ChevronLeft className="size-6" /></button>
           </div>
           {cur.guest_message && !cur.blessing_image_url && (
             <p className="p-4 text-center text-2xl" style={{ fontFamily: `"${config?.blessing_font}", cursive` }} onClick={(e) => e.stopPropagation()}>{cur.guest_message}</p>

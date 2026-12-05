@@ -33,8 +33,18 @@ export default function GalleryTab({ pin }: { pin: string }) {
     const sb = supabase();
     const ch = sb.channel("admin-sessions")
       .on("postgres_changes", { event: "*", schema: "public", table: "photo_sessions" }, () => load())
-      .subscribe();
-    return () => { sb.removeChannel(ch); };
+      .subscribe((status) => { if (status === "SUBSCRIBED") load(); }); // catch up after (re)connect
+
+    // tablets/laptops drop websockets when asleep — refetch when we come back.
+    const onVis = () => { if (document.visibilityState === "visible") load(); };
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("online", load);
+
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("online", load);
+      sb.removeChannel(ch);
+    };
   }, [load]);
 
   const del = async (s: PhotoSession) => {
@@ -96,7 +106,7 @@ export default function GalleryTab({ pin }: { pin: string }) {
         <button onClick={downloadZip} disabled={!!zip || !complete} className="btn bg-violet-600 text-white">
           {zip ? <><Loader2 className="size-4 animate-spin" /> {zip.done}/{zip.total}</> : <><Download className="size-4" /> הורדת ZIP של כל האירוע</>}
         </button>
-        <button onClick={load} className="btn border border-slate-200 bg-white text-slate-600" title="רענון"><RefreshCw className="size-4" /></button>
+        <button onClick={load} className="btn border border-slate-200 bg-white text-slate-600" title="רענון" aria-label="רענון"><RefreshCw className="size-4" /></button>
       </div>
 
       {err && <p className="rounded-xl bg-rose-50 px-4 py-2 text-sm text-rose-700">{err}</p>}
@@ -120,7 +130,7 @@ export default function GalleryTab({ pin }: { pin: string }) {
                 {s.guest_message && <p className="line-clamp-2 text-sm text-slate-600">💌 {s.guest_message}</p>}
                 <div className="flex gap-1.5">
                   <a href={`/p/${s.id}`} target="_blank" className="btn flex-1 bg-slate-100 px-2.5 py-2 text-xs text-slate-600"><ExternalLink className="size-4" /> עמוד האורח</a>
-                  <button onClick={() => del(s)} disabled={busyId === s.id} className="btn bg-rose-50 px-2.5 py-2 text-rose-600">
+                  <button onClick={() => del(s)} disabled={busyId === s.id} className="btn bg-rose-50 px-2.5 py-2 text-rose-600" aria-label={`מחיקת הסשן ${s.id}`} title="מחיקה">
                     {busyId === s.id ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
                   </button>
                 </div>

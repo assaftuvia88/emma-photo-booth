@@ -25,16 +25,16 @@ function Dashboard({ pin, logout }: { pin: string; logout: () => void }) {
               ["cover", "כריכת האלבום", BookOpen],
               ["gallery", "ניהול תמונות ואלבום", Images],
             ] as const).map(([k, label, Icon]) => (
-              <button key={k} onClick={() => setTab(k)}
+              <button key={k} onClick={() => setTab(k)} aria-label={label} aria-pressed={tab === k}
                 className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition ${tab === k ? "bg-white text-violet-700 shadow-sm" : "text-slate-500"}`}>
                 <Icon className="size-4" /> <span className="hidden sm:inline">{label}</span>
               </button>
             ))}
           </nav>
           <div className="mr-auto flex items-center gap-1">
-            <Link href="/booth" target="_blank" className="btn px-3 py-2 text-sm text-slate-600 hover:bg-slate-100"><Camera className="size-4" /><span className="hidden md:inline">עמדה</span></Link>
-            <Link href="/album" target="_blank" className="btn px-3 py-2 text-sm text-slate-600 hover:bg-slate-100"><Images className="size-4" /><span className="hidden md:inline">אלבום</span></Link>
-            <button onClick={logout} className="btn px-3 py-2 text-sm text-slate-500 hover:bg-slate-100" title="יציאה"><LogOut className="size-4" /></button>
+            <Link href="/booth" target="_blank" aria-label="עמדה" className="btn px-3 py-2 text-sm text-slate-600 hover:bg-slate-100"><Camera className="size-4" /><span className="hidden md:inline">עמדה</span></Link>
+            <Link href="/album" target="_blank" aria-label="אלבום" className="btn px-3 py-2 text-sm text-slate-600 hover:bg-slate-100"><Images className="size-4" /><span className="hidden md:inline">אלבום</span></Link>
+            <button onClick={logout} className="btn px-3 py-2 text-sm text-slate-500 hover:bg-slate-100" title="יציאה" aria-label="יציאה"><LogOut className="size-4" /></button>
           </div>
         </div>
       </header>

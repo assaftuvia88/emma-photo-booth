@@ -3,8 +3,8 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "עמדת צילום ואלבום אירוע",
-  description: "Digital Photo Booth & Event Album",
-  appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "Photo Booth" },
+  description: "עמדת צילום דיגיטלית ואלבום אירוע חי",
+  appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "עמדת צילום" },
 };
 
 export const viewport: Viewport = {

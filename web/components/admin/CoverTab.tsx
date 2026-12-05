@@ -83,7 +83,7 @@ export default function CoverTab({ pin, saved }: { pin: string; saved: BoothConf
             <button onClick={save} disabled={busy || !dirty} className="btn flex-1 bg-violet-600 text-white">
               {busy ? <Loader2 className="size-5 animate-spin" /> : <Save className="size-5" />} שמירת הכריכה
             </button>
-            <button onClick={() => setCover(base)} disabled={!dirty} className="btn border border-slate-200 bg-white text-slate-600"><RotateCcw className="size-5" /></button>
+            <button onClick={() => setCover(base)} disabled={!dirty} className="btn border border-slate-200 bg-white text-slate-600" title="ביטול שינויים" aria-label="ביטול שינויים"><RotateCcw className="size-5" /></button>
             <a href="/album" target="_blank" className="btn border border-slate-200 bg-white text-slate-600">צפייה באלבום</a>
           </div>
           {msg && (

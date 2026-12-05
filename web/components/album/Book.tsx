@@ -28,7 +28,8 @@ function useViewport() {
 }
 
 const Paper = ({ children, w, h, side }: { children?: ReactNode; w: number; h: number; side?: "left" | "right" | "single" }) => (
-  <div className="relative overflow-hidden bg-[#fffdf8]" style={{ width: w, height: h, containerType: "inline-size" }}>
+  // page content reads RTL again (the surrounding stage is dir="ltr", see Book below); the spine shading uses physical left/right
+  <div className="relative overflow-hidden bg-[#fffdf8]" dir="rtl" style={{ width: w, height: h, containerType: "inline-size" }}>
     {children}
     {/* soft shading toward the spine */}
     {side === "left" && <div className="pointer-events-none absolute inset-y-0 right-0 w-[12%] bg-gradient-to-l from-black/15 to-transparent" />}
@@ -132,6 +133,11 @@ export default function Book({ pages, controlsColor = "currentColor", reserveTop
   );
 
   return (
+    // dir="ltr" on purpose (CLAUDE.md rule 3): the stage is laid out with *physical* coordinates — `left`/`right`
+    // page positions, translateX centring of the covers, the leaf's left/right `transformOrigin` and rotateY
+    // direction, and the tap zones/controls whose order already encodes the Hebrew reading direction
+    // (next = ← on the left). Inheriting RTL would mirror flex order and flip the book backwards.
+    // Page content is RTL again: <Paper> sets dir="rtl", and so does the page label below.
     <div className="flex flex-col items-center gap-4" dir="ltr">
       <div
         className="relative select-none"
@@ -175,11 +181,11 @@ export default function Book({ pages, controlsColor = "currentColor", reserveTop
 
       {/* controls (visual order matches RTL reading) */}
       <div className="flex items-center gap-2" style={{ color: controlsColor }}>
-        <button onClick={() => jump(K)} disabled={pos === K} className="rounded-full p-2 hover:bg-black/5 disabled:opacity-30" title="לסוף — התמונות האחרונות"><ChevronsLeft className="size-5" /></button>
-        <button onClick={() => turn(1)} disabled={pos === K} className="rounded-full bg-black/5 p-3 hover:bg-black/10 disabled:opacity-30" title="הבא"><ChevronLeft className="size-6" /></button>
+        <button onClick={() => jump(K)} disabled={pos === K} className="rounded-full p-2 hover:bg-black/5 disabled:opacity-30" title="לסוף — התמונות האחרונות" aria-label="לסוף — התמונות האחרונות"><ChevronsLeft className="size-5" /></button>
+        <button onClick={() => turn(1)} disabled={pos === K} className="rounded-full bg-black/5 p-3 hover:bg-black/10 disabled:opacity-30" title="הבא" aria-label="הבא"><ChevronLeft className="size-6" /></button>
         <span className="min-w-40 text-center text-sm font-medium" dir="rtl">{label}</span>
-        <button onClick={() => turn(-1)} disabled={pos === 0} className="rounded-full bg-black/5 p-3 hover:bg-black/10 disabled:opacity-30" title="הקודם"><ChevronRight className="size-6" /></button>
-        <button onClick={() => jump(0)} disabled={pos === 0} className="rounded-full p-2 hover:bg-black/5 disabled:opacity-30" title="לכריכה"><ChevronsRight className="size-5" /></button>
+        <button onClick={() => turn(-1)} disabled={pos === 0} className="rounded-full bg-black/5 p-3 hover:bg-black/10 disabled:opacity-30" title="הקודם" aria-label="הקודם"><ChevronRight className="size-6" /></button>
+        <button onClick={() => jump(0)} disabled={pos === 0} className="rounded-full p-2 hover:bg-black/5 disabled:opacity-30" title="לכריכה" aria-label="לכריכה"><ChevronsRight className="size-5" /></button>
       </div>
     </div>
   );

@@ -133,14 +133,14 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
             </div>
           )}
           <div className="flex items-center justify-between text-xs text-slate-500">
-            <span dir="ltr">{W}×{H}px · {shots} {shots === 1 ? "shot" : "shots"}</span>
+            <span><span dir="ltr">{W}×{H}px</span> · {shots === 1 ? "צילום אחד" : `${shots} צילומים`}</span>
             {dirty && <span className="font-bold text-amber-600">● שינויים שלא נשמרו</span>}
           </div>
           <div className="flex gap-2">
             <button onClick={save} disabled={busy || (!dirty && !newPin)} className="btn flex-1 bg-violet-600 text-white">
               {busy ? <Loader2 className="size-5 animate-spin" /> : <Save className="size-5" />} שמור והחל על העמדה
             </button>
-            <button onClick={() => setDraft(base)} disabled={!dirty} className="btn border border-slate-200 bg-white text-slate-600" title="ביטול שינויים">
+            <button onClick={() => setDraft(base)} disabled={!dirty} className="btn border border-slate-200 bg-white text-slate-600" title="ביטול שינויים" aria-label="ביטול שינויים">
               <RotateCcw className="size-5" />
             </button>
           </div>
@@ -163,7 +163,7 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
               const on = draft.enabled_layouts.includes(l);
               return (
                 <div key={l} className={`rounded-2xl border-2 p-2 transition ${on ? "border-violet-500 bg-violet-50/60" : "border-slate-200 opacity-70"}`}>
-                  <button type="button" onClick={() => toggleLayout(l)} className="block w-full">
+                  <button type="button" onClick={() => toggleLayout(l)} className="block w-full" aria-label={`עיצוב ${label}`} aria-pressed={on}>
                     <div className="mx-auto flex h-28 items-center justify-center">
                       <div className="h-full" style={{ aspectRatio: DIMENSIONS[resolveLayout(draft, l).aspect_ratio].join("/") }}>
                         <CompositionCanvas config={resolveLayout(draft, l)} className="!rounded !shadow" />
@@ -171,13 +171,13 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
                     </div>
                   </button>
                   <div className="mt-2 flex items-center gap-2">
-                    <button type="button" onClick={() => toggleLayout(l)}
+                    <button type="button" onClick={() => toggleLayout(l)} aria-label={`עיצוב ${label}`} aria-pressed={on}
                       className={`flex size-5 shrink-0 items-center justify-center rounded-md border-2 ${on ? "border-violet-600 bg-violet-600 text-white" : "border-slate-300"}`}>
                       {on && <Check className="size-3.5" />}
                     </button>
                     <span className="flex-1 text-sm font-bold text-slate-700">{label}<span className="mr-1 text-xs font-normal text-slate-400">· {shotCount(l)} {shotCount(l) === 1 ? "צילום" : "צילומים"}</span></span>
                     {on && multi && (
-                      <button type="button" onClick={() => setEditing(l)} title="עריכה"
+                      <button type="button" onClick={() => setEditing(l)} title="עריכה" aria-label={`עריכת העיצוב ${label}`}
                         className={`rounded-lg p-1.5 ${editing === l ? "bg-violet-600 text-white" : "text-slate-500 hover:bg-slate-100"}`}>
                         <Pencil className="size-3.5" />
                       </button>

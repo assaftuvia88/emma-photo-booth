@@ -1,9 +1,10 @@
 import Link from "next/link";
-import { Camera, Images, Settings } from "lucide-react";
+import { Camera, Images, Settings, Smartphone } from "lucide-react";
 
 export default function Home() {
   const links = [
     { href: "/booth", label: "מסך העמדה (iPad)", icon: Camera },
+    { href: "/remote", label: "שלט רחוק", icon: Smartphone },
     { href: "/album", label: "האלבום החי", icon: Images },
     { href: "/admin", label: "ניהול ועיצוב", icon: Settings },
   ];

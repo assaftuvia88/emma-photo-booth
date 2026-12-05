@@ -68,7 +68,7 @@ export function ColorInput({ label, value, onChange }: { label: string; value: s
 
 export function Toggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
-    <button type="button" onClick={() => onChange(!checked)} className="flex w-full items-center justify-between rounded-xl border border-slate-200 px-4 py-3">
+    <button type="button" role="switch" aria-checked={checked} onClick={() => onChange(!checked)} className="flex w-full items-center justify-between rounded-xl border border-slate-200 px-4 py-3">
       <span className="text-sm font-medium text-slate-700">{label}</span>
       <span className={`relative h-6 w-11 rounded-full transition ${checked ? "bg-violet-600" : "bg-slate-300"}`}>
         <span className={`absolute top-0.5 size-5 rounded-full bg-white shadow transition-all ${checked ? "left-0.5" : "left-[22px]"}`} />
