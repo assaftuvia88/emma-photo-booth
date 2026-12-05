@@ -1,12 +1,13 @@
 "use client";
 import { useMemo, useRef, useState } from "react";
-import { Check, KeyRound, Loader2, Pencil, RotateCcw, Save, Upload } from "lucide-react";
+import { Check, ExternalLink, KeyRound, Loader2, Pencil, RotateCcw, Save, Upload } from "lucide-react";
 import CompositionCanvas from "@/components/CompositionCanvas";
 import {
   ASPECT_OPTIONS, BLESSING_FONTS, BoothConfig, DIMENSIONS, FONT_OPTIONS, FRAME_OPTIONS, isTemplateKey, LAYOUT_OPTIONS,
   LayoutMode, layoutLabel, normalizeConfig, pickTemplate, PRESETS, presetFor, resolveLayout, shotCount,
 } from "@/lib/config";
 import { Chips, ColorInput, Field, input, Section, Slider, Toggle } from "./ui";
+import QueuePanel from "./QueuePanel";
 
 const SAMPLE_BLESSING = "מזל טוב אמה! שתמיד תחייכי ככה 💕";
 
@@ -295,6 +296,26 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
           <Slider label="ספירה לאחור לפני כל צילום" value={draft.countdown_seconds} min={1} max={10} unit=" שנ׳" onChange={(v) => set("countdown_seconds", v)} />
           <Slider label="איפוס אוטומטי אחרי" value={draft.auto_reset_seconds} min={5} max={120} unit=" שנ׳" onChange={(v) => set("auto_reset_seconds", v)} />
           <Toggle label="יצירת GIF מונפש (בפריסות מרובות תמונות)" checked={draft.enable_gif} onChange={(v) => set("enable_gif", v)} />
+        </Section>
+
+        <Section title="⏳ תור למצלמה">
+          <p className="-mt-2 text-sm text-slate-500">
+            אורחים סורקים QR ונכנסים לתור מהטלפון. כשמגיע התור שלהם, הטלפון הופך לכפתור הצילום והתמונה נפתחת אצלם.
+            כשהתור ריק אפשר עדיין ללחוץ ישירות על האייפד.
+          </p>
+          <Toggle label="הפעלת תור דרך QR" checked={draft.queue_enabled} onChange={(v) => set("queue_enabled", v)} />
+          {draft.queue_enabled && (
+            <>
+              <Slider label="זמן ללחוץ כשמגיע התור" value={draft.queue_turn_seconds} min={15} max={180} unit=" שנ׳" onChange={(v) => set("queue_turn_seconds", v)} />
+              <a href="/queue/poster" target="_blank" className="btn w-full bg-violet-50 text-violet-700">
+                <ExternalLink className="size-4" /> שלט QR להדפסה (לשים ליד העמדה)
+              </a>
+              {saved.queue_enabled && <QueuePanel pin={pin} />}
+            </>
+          )}
+        </Section>
+
+        <Section title="🔐 קוד ניהול">
           <Field label="שינוי קוד PIN (אופציונלי)">
             <div className="flex items-center gap-2">
               <KeyRound className="size-5 text-slate-400" />

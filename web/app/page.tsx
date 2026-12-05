@@ -1,9 +1,10 @@
 import Link from "next/link";
-import { Camera, ChevronLeft, Images, Settings, Smartphone } from "lucide-react";
+import { Camera, ChevronLeft, Images, QrCode, Settings, Smartphone } from "lucide-react";
 
 export default function Home() {
   const links = [
     { href: "/booth", label: "מסך העמדה", hint: "ל-iPad שעל החצובה", icon: Camera },
+    { href: "/queue/poster", label: "שלט QR לתור", hint: "להדפסה, ליד העמדה", icon: QrCode },
     { href: "/remote", label: "שלט רחוק", hint: "צילום מהטלפון", icon: Smartphone },
     { href: "/album", label: "האלבום החי", hint: "כל התמונות והברכות", icon: Images },
     { href: "/admin", label: "ניהול ועיצוב", hint: "עיצוב, כריכה ותמונות", icon: Settings },

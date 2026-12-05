@@ -88,6 +88,8 @@ function sanitize(c: Record<string, unknown>) {
     countdown_seconds: int(c.countdown_seconds, 1, 10),
     auto_reset_seconds: int(c.auto_reset_seconds, 5, 600),
     enable_gif: typeof c.enable_gif === "boolean" ? c.enable_gif : undefined,
+    queue_enabled: typeof c.queue_enabled === "boolean" ? c.queue_enabled : undefined,
+    queue_turn_seconds: int(c.queue_turn_seconds, 15, 300),
     blessing_font: oneOf(c.blessing_font, BLESSING_FONTS),
   };
   if (Array.isArray(c.enabled_layouts)) {

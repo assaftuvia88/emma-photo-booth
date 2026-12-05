@@ -24,6 +24,9 @@ export interface BoothConfig {
   countdown_seconds: number;
   auto_reset_seconds: number;
   enable_gif: boolean;
+  /** camera queue: guests scan a QR, wait their turn on the phone, and the phone becomes the shutter */
+  queue_enabled: boolean;
+  queue_turn_seconds: number;
   enabled_layouts: LayoutMode[];
   layout_templates: Partial<Record<LayoutMode, Partial<TemplateFields>>>;
   blessing_font: BlessingFont;
@@ -123,6 +126,8 @@ export const DEFAULT_CONFIG: BoothConfig = {
   countdown_seconds: 3,
   auto_reset_seconds: 25,
   enable_gif: true,
+  queue_enabled: false,
+  queue_turn_seconds: 60,
   enabled_layouts: ["collage_2x2"],
   layout_templates: {},
   blessing_font: "Gveret Levin",

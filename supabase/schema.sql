@@ -260,3 +260,164 @@ create policy "booth uploads session media" on storage.objects
     bucket_id = 'booth-media'
     and name ~ '^sessions/[A-Za-z0-9_-]{8}/(final\.jpg|anim\.gif|raw_[1-4]\.jpg|blessing_[0-9]{10,14}\.jpg)$'
   );
+
+-- ---------------------------------------------------------------------
+-- 6. Camera queue (guests scan a QR → join a line on their phone → when it is their turn
+--    the phone becomes the shutter button → the result opens on their phone).
+--    The line is decided ONLY by the SECURITY DEFINER functions below; each guest proves who
+--    they are with a secret token that lives in a table nobody can read.
+-- ---------------------------------------------------------------------
+alter table public.booth_config add column if not exists queue_enabled      boolean not null default false;
+alter table public.booth_config add column if not exists queue_turn_seconds int     not null default 60;
+alter table public.booth_config drop constraint if exists booth_config_queue_turn_check;
+alter table public.booth_config add constraint booth_config_queue_turn_check check (queue_turn_seconds between 15 and 300);
+
+create table if not exists public.booth_queue (
+  id                  uuid primary key default gen_random_uuid(),
+  name                text not null default '' check (char_length(name) <= 40),
+  status              text not null default 'waiting'
+                      check (status in ('waiting','active','shooting','done','skipped','left')),
+  layout_mode         text check (layout_mode is null or layout_mode in ('single','polaroid','strip_3','collage_2x2')),
+  session_id          text references public.photo_sessions(id) on delete set null,
+  created_at          timestamptz not null default now(),
+  activated_at        timestamptz,
+  turn_expires_at     timestamptz,
+  shooting_started_at timestamptz,
+  finished_at         timestamptz
+);
+create index if not exists booth_queue_status_idx on public.booth_queue (status, created_at);
+
+create table if not exists public.booth_queue_tokens (
+  entry_id uuid primary key references public.booth_queue(id) on delete cascade,
+  token    uuid not null unique default gen_random_uuid()
+);
+
+alter table public.booth_queue        enable row level security;
+alter table public.booth_queue_tokens enable row level security;
+drop policy if exists "queue readable by everyone" on public.booth_queue;
+create policy "queue readable by everyone" on public.booth_queue for select to anon, authenticated using (true);
+revoke all on public.booth_queue        from anon, authenticated;
+revoke all on public.booth_queue_tokens from anon, authenticated;
+grant  select on public.booth_queue to anon, authenticated;
+
+do $$
+begin
+  begin alter publication supabase_realtime add table public.booth_queue;
+  exception when duplicate_object then null; end;
+end $$;
+
+-- Advances the line. Called by every queue function (phones poll it, the booth heartbeats it),
+-- so no cron is needed. Serialised with an advisory lock.
+create or replace function public.queue_tick() returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_enabled boolean; v_turn int; v_grace int; v_last timestamptz; v_next uuid;
+begin
+  perform pg_advisory_xact_lock(724001);
+  select queue_enabled, queue_turn_seconds, least(auto_reset_seconds, 20)
+    into v_enabled, v_turn, v_grace from public.booth_config where id = 1;
+
+  -- a turn nobody pressed, or a shoot the booth never reported back (offline) → free the camera
+  update public.booth_queue set status = 'skipped', finished_at = now()
+   where (status = 'active'   and turn_expires_at < now())
+      or (status = 'shooting' and shooting_started_at < now() - interval '3 minutes');
+
+  if exists (select 1 from public.booth_queue where status in ('active','shooting')) then return; end if;
+  if not coalesce(v_enabled, false) then return; end if;
+
+  -- leave the previous result (and its QR) on the iPad for a few seconds before calling the next guest
+  select max(finished_at) into v_last from public.booth_queue where status = 'done';
+  if v_last is not null and v_last > now() - make_interval(secs => coalesce(v_grace, 15)) then return; end if;
+
+  select id into v_next from public.booth_queue where status = 'waiting' order by created_at limit 1;
+  if v_next is null then return; end if;
+  update public.booth_queue
+     set status = 'active', activated_at = now(), turn_expires_at = now() + make_interval(secs => v_turn)
+   where id = v_next;
+end $$;
+
+create or replace function public.queue_join(p_name text) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_entry uuid; v_token uuid;
+begin
+  if not coalesce((select queue_enabled from public.booth_config where id = 1), false) then
+    raise exception 'queue_closed' using errcode = 'P0001';
+  end if;
+  if (select count(*) from public.booth_queue where status = 'waiting') >= 150 then
+    raise exception 'queue_full' using errcode = 'P0001';
+  end if;
+  insert into public.booth_queue (name) values (left(btrim(coalesce(p_name, '')), 40)) returning id into v_entry;
+  insert into public.booth_queue_tokens (entry_id) values (v_entry) returning token into v_token;
+  perform public.queue_tick();
+  return json_build_object('entry_id', v_entry, 'token', v_token);
+end $$;
+
+create or replace function public.queue_status(p_token uuid) returns json
+language plpgsql security definer set search_path = '' as $$
+declare e public.booth_queue; v_ahead int; v_busy boolean; v_current text;
+begin
+  perform public.queue_tick();
+  select q.* into e from public.booth_queue q
+    join public.booth_queue_tokens k on k.entry_id = q.id where k.token = p_token;
+  if not found then return json_build_object('status', 'unknown'); end if;
+  select count(*) into v_ahead from public.booth_queue where status = 'waiting' and created_at < e.created_at;
+  select exists (select 1 from public.booth_queue where status in ('active','shooting') and id <> e.id) into v_busy;
+  select name into v_current from public.booth_queue where status in ('active','shooting') order by activated_at desc limit 1;
+  return json_build_object(
+    'entry_id', e.id, 'status', e.status, 'name', e.name,
+    'ahead', v_ahead + case when v_busy and e.status = 'waiting' then 1 else 0 end,
+    'turn_expires_at', e.turn_expires_at, 'session_id', e.session_id,
+    'current_name', v_current, 'server_now', now());
+end $$;
+
+create or replace function public.queue_leave(p_token uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  update public.booth_queue q set status = 'left', finished_at = now()
+    from public.booth_queue_tokens k
+   where k.entry_id = q.id and k.token = p_token and q.status in ('waiting','active');
+  perform public.queue_tick();
+end $$;
+
+-- the guest presses "shoot" on their phone. Only the holder of the active turn can do this;
+-- the booth starts the session when it sees this row switch to 'shooting' over Realtime.
+create or replace function public.queue_claim(p_token uuid, p_layout text) returns json
+language plpgsql security definer set search_path = '' as $$
+declare e public.booth_queue; v_layouts jsonb; v_layout text;
+begin
+  perform public.queue_tick();
+  select q.* into e from public.booth_queue q
+    join public.booth_queue_tokens k on k.entry_id = q.id where k.token = p_token;
+  if not found or e.status <> 'active' then
+    raise exception 'not_your_turn' using errcode = 'P0001';
+  end if;
+  select enabled_layouts into v_layouts from public.booth_config where id = 1;
+  v_layout := case when p_layout is not null and v_layouts ? p_layout then p_layout else v_layouts ->> 0 end;
+  update public.booth_queue set status = 'shooting', shooting_started_at = now(), layout_mode = v_layout
+   where id = e.id;
+  return json_build_object('entry_id', e.id, 'layout', v_layout);
+end $$;
+
+-- the booth reports that the session of this turn was saved; the guest's phone then opens it
+create or replace function public.queue_finish(p_entry uuid, p_session text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  update public.booth_queue q set status = 'done', session_id = p_session, finished_at = now()
+   where q.id = p_entry and q.status = 'shooting'
+     and exists (select 1 from public.photo_sessions s
+                  where s.id = p_session and s.created_at >= q.shooting_started_at - interval '5 seconds');
+  perform public.queue_tick();
+end $$;
+
+revoke all on function public.queue_tick()                 from public;
+revoke all on function public.queue_join(text)             from public;
+revoke all on function public.queue_status(uuid)           from public;
+revoke all on function public.queue_leave(uuid)            from public;
+revoke all on function public.queue_claim(uuid, text)      from public;
+revoke all on function public.queue_finish(uuid, text)     from public;
+grant execute on function public.queue_tick()              to anon, authenticated;
+grant execute on function public.queue_join(text)          to anon, authenticated;
+grant execute on function public.queue_status(uuid)        to anon, authenticated;
+grant execute on function public.queue_leave(uuid)         to anon, authenticated;
+grant execute on function public.queue_claim(uuid, text)   to anon, authenticated;
+grant execute on function public.queue_finish(uuid, text)  to anon, authenticated;

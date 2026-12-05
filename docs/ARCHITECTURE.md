@@ -491,3 +491,13 @@ store, image hosting CDN changes.
 | D8 | Front-camera frames are drawn **as delivered** (not flipped); `FLIP_ON_CAPTURE` exists for odd devices. | Spec says "un-mirrored capture". | Equivalent: `getUserMedia` frames are not mirrored; only the CSS preview is. |
 | D9 | GIF is produced only for multi-shot designs (strip_3, collage_2x2). | Spec: "gifenc GIF". | A 1-frame GIF is pointless; `single`/`polaroid` have one shot. |
 | D10 | TypeScript pinned to 6.0.x (G5). | Repo had TS 7. | Required by the `eslint-config-next`/`typescript-eslint` peer range (`<6.1.0`) so `npm run lint` can be a real ESLint run as CLAUDE.md demands. |
+
+
+## 10. Camera queue (added after the harness run)
+
+- **Tables:** `booth_queue` (public read: id, name, status `waiting|active|shooting|done|skipped|left`, layout_mode, session_id, timestamps; in `supabase_realtime`) and `booth_queue_tokens` (entry_id → secret token; no anon access).
+- **Config:** `booth_config.queue_enabled`, `queue_turn_seconds` (15–300).
+- **SECURITY DEFINER RPCs (anon-executable):** `queue_tick()` advances the line (expired turns → skipped; shoots older than 3 min → skipped; next guest only after a grace of `min(auto_reset_seconds,20)` s after the last done turn); `queue_join(name)` → `{entry_id, token}`; `queue_status(token)`; `queue_leave(token)`; `queue_claim(token, layout)` (only the active turn's holder; flips it to `shooting`); `queue_finish(entry, session)` (only if the session exists and was created after the shoot started).
+- **Flow:** phone `/queue` polls `queue_status` every 2.5 s and on Realtime changes → on `active` the phone becomes the shutter → `queue_claim` → the booth sees the row switch to `shooting` (Realtime + 4 s heartbeat `queue_tick`) and runs `runSession(layout, entryId)` → after the insert the booth calls `queue_finish` → the phone navigates to `/p/<session_id>`.
+- **Booth UI:** while someone holds or waits for a turn, the iPad start button/picker is replaced by the turn card + join QR; with an empty line, walk-ups can tap as usual. Clicker and `/remote` remain operator overrides.
+- **Admin:** settings in the design tab; `QueuePanel` (live list) + `POST /api/admin/queue {pin, action: skip|clear}` (service role).

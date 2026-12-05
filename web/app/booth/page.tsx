@@ -12,6 +12,7 @@ import { beep, shutter, unlockAudio } from "@/lib/beep";
 import { useBoothConfig, useThemeVars } from "@/lib/hooks";
 import { BUCKET, supabase } from "@/lib/supabase";
 import { BoothPhase, BoothStatus, EV_STATUS, EV_TRIGGER, REMOTE_CHANNEL } from "@/lib/remote";
+import { finishTurn, QUEUE_COLUMNS, QueueRow, tickQueue } from "@/lib/queue";
 
 /** Keys sent by Bluetooth presentation clickers / page-turner remotes. */
 const TRIGGER_KEYS = new Set(["Enter", " ", "Spacebar", "ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown", "PageDown", "PageUp"]);
@@ -47,6 +48,7 @@ interface Pending {
   rawBlobs: Blob[];
   layout: LayoutMode;
   template: Partial<BoothConfig>;
+  queueEntryId: string | null; // the queue turn this session belongs to (guest pressed on their phone)
 }
 
 export default function BoothPage() {
@@ -196,6 +198,8 @@ export default function BoothPage() {
         });
         if (error && error.code !== "23505") throw error;
         pendingRef.current = null;
+        // tell the queue this turn is done → the guest's phone opens the photo
+        if (p.queueEntryId) finishTurn(p.queueEntryId, p.id).catch(() => {});
         if (aliveRef.current) setResult((r) => (r && r.id === p.id ? { ...r, finalUrl, status: "ready" } : r));
         return;
       } catch (e) {
@@ -208,14 +212,15 @@ export default function BoothPage() {
   }, []);
 
   // ---------- the full automated session ----------
-  const runSession = useCallback(async (requested?: LayoutMode) => {
+  /** Starts a full session; resolves false when the booth could not start one right now. */
+  const runSession = useCallback(async (requested?: LayoutMode, queueEntryId: string | null = null): Promise<boolean> => {
     const live = configRef.current;
-    if (busyRef.current || !live) return;
+    if (busyRef.current || !live) return false;
     const layouts = live.enabled_layouts;
     const layout = requested && layouts.includes(requested) ? requested : layouts[Math.min(choiceRef.current, layouts.length - 1)];
     const cfg = resolveLayout(live, layout);
-    if (phaseRef.current !== "ready" && phaseRef.current !== "done") return;
-    if (phaseRef.current === "done" && pendingRef.current) return; // never drop an un-uploaded session
+    if (phaseRef.current !== "ready" && phaseRef.current !== "done") return false;
+    if (phaseRef.current === "done" && pendingRef.current) return false; // never drop an un-uploaded session
     busyRef.current = true;
     unlockAudio();
 
@@ -228,7 +233,7 @@ export default function BoothPage() {
       setPhase("shooting");
 
       for (let i = 0; i < n; i++) {
-        if (!aliveRef.current) return;
+        if (!aliveRef.current) return true;
         setShotIdx(i);
         setCount(null);
         await sleep(i === 0 ? 1200 : 900);                 // read the prompt
@@ -278,15 +283,17 @@ export default function BoothPage() {
       const id = newSessionId();
       // snapshot of the design, so the guest page can re-render a polaroid with a blessing later
       const template = { ...pickTemplate(cfg), layout_mode: layout, event_title: cfg.event_title, event_subtitle: cfg.event_subtitle, blessing_font: cfg.blessing_font };
-      pendingRef.current = { id, finalBlob, gifBlob, rawBlobs, layout, template };
+      pendingRef.current = { id, finalBlob, gifBlob, rawBlobs, layout, template, queueEntryId };
       setResult({ id, layout, template: cfg, shots: caps, localUrl: URL.createObjectURL(finalBlob), finalUrl: null, status: "uploading" });
       setPhase("done");
       upload();
+      return true;
     } catch (e) {
       console.error(e);
       setPhase("ready");
       setCamError(`משהו השתבש בצילום: ${(e as Error).message}`);
       startCamera();
+      return true;
     } finally {
       busyRef.current = false;
       setCount(null);
@@ -336,6 +343,50 @@ export default function BoothPage() {
     chanRef.current = ch;
     return () => { chanRef.current = null; sb.removeChannel(ch); };
   }, []);
+
+  // ---------- trigger: the camera queue (a guest pressed "shoot" on their phone) ----------
+  const queueOn = !!config?.queue_enabled;
+  const [queueActive, setQueueActive] = useState<QueueRow | null>(null);
+  const [queueWaiting, setQueueWaiting] = useState(0);
+  const [clock, setClock] = useState(0);
+  const handledRef = useRef(new Set<string>());
+  const onQueueShoot = useEffectEvent(async (row: QueueRow) => {
+    if (handledRef.current.has(row.id)) return;
+    handledRef.current.add(row.id);
+    const started = await runSession(row.layout_mode ?? undefined, row.id);
+    if (!started) handledRef.current.delete(row.id); // booth busy → picked up again on the next refresh
+  });
+  useEffect(() => {
+    if (!queueOn) return;
+    const sb = supabase();
+    let alive = true;
+    const load = async () => {
+      const { data } = await sb.from("booth_queue").select(QUEUE_COLUMNS)
+        .in("status", ["waiting", "active", "shooting"]).order("created_at", { ascending: true });
+      if (!alive || !data) return;
+      const rows = data as QueueRow[];
+      const current = rows.find((r) => r.status === "active" || r.status === "shooting") ?? null;
+      setQueueActive(current);
+      setQueueWaiting(rows.filter((r) => r.status === "waiting").length);
+      if (current?.status === "shooting") onQueueShoot(current);
+    };
+    const beat = () => tickQueue().catch(() => {}).then(load);
+    beat();
+    const t = setInterval(beat, 4000);
+    const c = setInterval(() => setClock(Date.now()), 1000);
+    const ch = sb.channel("booth-queue")
+      .on("postgres_changes", { event: "*", schema: "public", table: "booth_queue" }, (p) => {
+        const row = p.new as QueueRow | undefined;
+        if (row?.status === "shooting") onQueueShoot(row);
+        load();
+      })
+      .subscribe((st) => st === "SUBSCRIBED" && load());
+    return () => { alive = false; clearInterval(t); clearInterval(c); sb.removeChannel(ch); };
+  }, [queueOn]);
+  /** while someone holds (or waits for) a turn, the iPad's own start button is replaced by the queue card */
+  const queueBusy = queueOn && (!!queueActive || queueWaiting > 0);
+  const turnLeft = queueActive?.status === "active" && queueActive.turn_expires_at && clock
+    ? Math.max(0, Math.ceil((new Date(queueActive.turn_expires_at).getTime() - clock) / 1000)) : null;
 
   // tell the remote what the booth is doing (on change + heartbeat for late joiners)
   const layouts = config?.enabled_layouts ?? [];
@@ -409,7 +460,9 @@ export default function BoothPage() {
       {phase === "ready" && (
         <div className="absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-[clamp(.75rem,2vh,1.25rem)] pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-16">
           {camError && <CamError msg={camError} onRetry={() => { setCamError(null); startCamera(); }} />}
-          {layouts.length > 1 ? (
+          {queueBusy ? (
+            <QueueCard active={queueActive} waiting={queueWaiting} secondsLeft={turnLeft} />
+          ) : layouts.length > 1 ? (
             <>
               <p className="glass animate-pop rounded-full px-8 py-2.5 text-[clamp(1.5rem,3.3vw,2.4rem)] font-black" style={{ color: "var(--ink)" }}>
                 איך מצטלמים? בחרו עיצוב 👇
@@ -470,6 +523,7 @@ export default function BoothPage() {
               <HowItWorks shots={n} seconds={config.countdown_seconds} />
             </>
           )}
+          {queueOn && !queueBusy && <QueueJoinHint />}
         </div>
       )}
 
@@ -554,6 +608,58 @@ function Sparkles() {
 }
 
 /** Three-step "how it works" strip; the highlighted step cycles slowly as an attract loop. */
+/** Queue mode, someone holds or waits for a turn: the phone is the shutter, the iPad shows whose turn it is. */
+function QueueCard({ active, waiting, secondsLeft }: { active: QueueRow | null; waiting: number; secondsLeft: number | null }) {
+  const who = active?.name?.trim() || "האורח/ת הבא/ה";
+  return (
+    <div className="flex items-end gap-[clamp(1rem,3vw,2rem)]">
+      <div className="glass animate-pop flex max-w-[min(36rem,70vw)] flex-col items-center gap-2 rounded-[2rem] px-[clamp(1.5rem,4vw,3rem)] py-[clamp(1rem,2.5vh,1.75rem)] text-center">
+        {active?.status === "shooting" ? (
+          <p className="text-[clamp(1.8rem,4.2vw,3rem)] font-black leading-tight" style={{ color: "var(--text)" }}>מתחילים! 📸</p>
+        ) : active ? (
+          <>
+            <p className="text-[clamp(1.1rem,2vw,1.5rem)] font-bold" style={{ color: "var(--ink)" }}>עכשיו התור של</p>
+            <p className="text-[clamp(2.2rem,5.4vw,4rem)] font-black leading-none" style={{ color: "var(--text)" }}>{who} 🎉</p>
+            <p className="text-[clamp(1.1rem,2.2vw,1.6rem)] font-bold" style={{ color: "var(--ink)" }}>עמדו מול המצלמה ולחצו על הכפתור בטלפון 📲</p>
+            {secondsLeft !== null && (
+              <p className="mt-1 rounded-full px-4 py-1 text-base font-bold tabular-nums" style={{ background: "var(--accent-soft)", color: "var(--accent-deep)" }}>
+                נשארו {secondsLeft} שניות ללחוץ
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="text-[clamp(1.6rem,3.6vw,2.6rem)] font-black leading-tight" style={{ color: "var(--text)" }}>עוד רגע הבא/ה בתור…</p>
+        )}
+        {waiting > 0 && (
+          <p className="text-[clamp(.95rem,1.6vw,1.15rem)] font-semibold" style={{ color: "var(--ink)" }}>
+            {waiting === 1 ? "עוד אדם אחד ממתין בתור" : `עוד ${waiting} ממתינים בתור`}
+          </p>
+        )}
+      </div>
+      <QueueJoinQr />
+    </div>
+  );
+}
+
+function QueueJoinQr() {
+  return (
+    <div className="glass flex flex-col items-center gap-1.5 rounded-[1.5rem] p-3">
+      <div className="rounded-xl bg-white p-2"><QRCodeSVG value={`${siteUrl()}/queue`} size={128} level="M" marginSize={1} /></div>
+      <span className="text-sm font-bold" style={{ color: "var(--ink)" }}>סרקו לתור</span>
+    </div>
+  );
+}
+
+/** Queue mode with an empty line: walk-ups can still tap, and the QR invites everyone else. */
+function QueueJoinHint() {
+  return (
+    <div className="glass flex items-center gap-3 rounded-[1.25rem] py-2 pe-5 ps-2">
+      <div className="rounded-lg bg-white p-1.5"><QRCodeSVG value={`${siteUrl()}/queue`} size={72} level="M" marginSize={1} /></div>
+      <span className="text-[clamp(.95rem,1.6vw,1.15rem)] font-bold" style={{ color: "var(--ink)" }}>יש תור? סרקו ונכנסים לתור מהטלפון 📲</span>
+    </div>
+  );
+}
+
 function HowItWorks({ shots, seconds }: { shots: number; seconds: number }) {
   const [step, setStep] = useState(0);
   useEffect(() => {
