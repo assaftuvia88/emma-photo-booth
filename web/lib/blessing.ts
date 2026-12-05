@@ -1,0 +1,52 @@
+"use client";
+import { BoothConfig, normalizeConfig, PhotoSession } from "./config";
+import { canvasToBlob, Img, loadImage, renderFinal } from "./compose";
+import { BUCKET, supabase } from "./supabase";
+
+export const MAX_BLESSING = 140; // fits nicely on a polaroid strip
+
+/** Template the session was shot with (snapshot), falling back to the live config. */
+export function sessionTemplate(s: Pick<PhotoSession, "template" | "layout_mode">, live: BoothConfig | null): BoothConfig | null {
+  if (s.template) return normalizeConfig({ ...s.template, layout_mode: s.layout_mode ?? s.template.layout_mode });
+  return live;
+}
+
+export async function loadSessionImages(urls: string[]): Promise<Img[]> {
+  return Promise.all(urls.map((u) => loadImage(u)));
+}
+
+/**
+ * Re-renders a polaroid with the guest's blessing written on the caption strip,
+ * uploads it as sessions/<id>/blessing_<ts>.jpg and stores it on the session.
+ */
+export async function stampPolaroidBlessing(opts: {
+  id: string;
+  template: BoothConfig;
+  text: string;
+  shots?: Img[];            // in-memory captures (booth) — otherwise loaded from rawUrls
+  rawUrls?: string[];
+}): Promise<string> {
+  const { id, template, text } = opts;
+  const shots = opts.shots ?? (await loadSessionImages(opts.rawUrls ?? []));
+  if (!shots.length) throw new Error("missing photos");
+  let overlay: Img | null = null;
+  if (template.frame_style === "custom_png" && template.custom_overlay_url)
+    overlay = await loadImage(template.custom_overlay_url).catch(() => null);
+
+  const canvas = await renderFinal(template, shots, overlay, { blessing: text });
+  const blob = await canvasToBlob(canvas, "image/jpeg", 0.92);
+  const sb = supabase();
+  const path = `sessions/${id}/blessing_${Date.now()}.jpg`;
+  const { error: upErr } = await sb.storage.from(BUCKET).upload(path, blob, { contentType: "image/jpeg", cacheControl: "31536000", upsert: false });
+  if (upErr) throw upErr;
+  const url = sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+  const { error } = await sb.from("photo_sessions").update({ guest_message: text, blessing_image_url: url }).eq("id", id);
+  if (error) throw error;
+  return url;
+}
+
+/** Plain blessing (non-polaroid designs): shown beside the photo in the album book. */
+export async function saveBlessingText(id: string, text: string) {
+  const { error } = await supabase().from("photo_sessions").update({ guest_message: text }).eq("id", id);
+  if (error) throw error;
+}

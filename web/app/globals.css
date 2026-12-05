@@ -1,0 +1,61 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ev-bg: var(--bg);
+  --color-ev-accent: var(--accent);
+  --color-ev-banner: var(--banner);
+  --color-ev-text: var(--text);
+  --font-event: var(--font), "Heebo", system-ui, sans-serif;
+}
+
+:root {
+  --bg: #fdf4f8;
+  --accent: #d4af37;
+  --banner: #fffcf5;
+  --text: #b98c1e;
+  --font: "Heebo";
+}
+
+html, body {
+  font-family: "Heebo", system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.event-theme {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font), "Heebo", system-ui, sans-serif;
+}
+
+@layer components {
+.btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-2xl px-5 py-3 font-bold transition active:scale-[0.97] disabled:opacity-50 disabled:pointer-events-none;
+}
+.btn-accent {
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 8px 24px -8px color-mix(in srgb, var(--accent) 70%, transparent);
+}
+.btn-ghost {
+  background: color-mix(in srgb, var(--banner) 85%, transparent);
+  color: var(--text);
+  border: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+}
+}
+
+.masonry { column-gap: 1rem; }
+.masonry > * { break-inside: avoid; margin-bottom: 1rem; }
+
+@keyframes pop { 0% { transform: scale(.6); opacity: 0 } 70% { transform: scale(1.06) } 100% { transform: scale(1); opacity: 1 } }
+.animate-pop { animation: pop .45s cubic-bezier(.2,.9,.3,1.2) both; }
+
+@keyframes floaty { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-10px) } }
+.animate-floaty { animation: floaty 3s ease-in-out infinite; }
+
+input[type="range"] { accent-color: #7c3aed; }
+
+@keyframes flash { 0% { opacity: .95 } 100% { opacity: 0 } }
+.animate-flash { animation: flash .45s ease-out both; }
+
+@keyframes count { 0% { transform: scale(1.6); opacity: 0 } 25% { transform: scale(1); opacity: 1 } 85% { opacity: 1 } 100% { transform: scale(.85); opacity: .2 } }
+.animate-count { animation: count 1s ease-out both; }

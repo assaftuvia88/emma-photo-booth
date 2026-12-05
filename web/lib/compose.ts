@@ -1,0 +1,264 @@
+/** Shared canvas renderer: used by /admin (live preview) and /booth (final output). */
+import { BOLD_FONTS, BoothConfig } from "./config";
+import { CONFETTI_COLORS, CONFETTI_SEED, computeGeometry, lcg, Rect, rnd } from "./geometry";
+
+export interface Img { el: CanvasImageSource; w: number; h: number }
+
+function roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  r = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.arcTo(x + w, y, x + w, y + r, r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+  ctx.lineTo(x + r, y + h);
+  ctx.arcTo(x, y + h, x, y + h - r, r);
+  ctx.lineTo(x, y + r);
+  ctx.arcTo(x, y, x + r, y, r);
+  ctx.closePath();
+}
+
+/** stroke drawn fully inside the rect */
+function strokeInside(ctx: CanvasRenderingContext2D, s: Rect, r: number, width: number, color: string) {
+  if (width <= 0) return;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  const h = width / 2;
+  roundRectPath(ctx, s.x + h, s.y + h, s.w - width, s.h - width, Math.max(0, r - h));
+  ctx.stroke();
+  ctx.restore();
+}
+
+export function fontWeight(family: string, bold: boolean) {
+  return bold && (BOLD_FONTS as string[]).includes(family) ? 700 : 400;
+}
+
+export interface DrawOptions {
+  /** Guest blessing to write on the polaroid caption strip (polaroid layout only). */
+  blessing?: string | null;
+}
+
+/** Greedy RTL word-wrap that shrinks the font until the text fits the box. */
+function fitText(ctx: CanvasRenderingContext2D, text: string, family: string, maxW: number, maxH: number, start: number, maxLines = 4) {
+  const words = text.replace(/\s+/g, " ").trim().split(" ");
+  for (let size = start; size >= 14; size -= 2) {
+    ctx.font = `400 ${size}px "${family}", cursive`;
+    const lines: string[] = [];
+    let cur = "";
+    for (const w of words) {
+      const t = cur ? `${cur} ${w}` : w;
+      if (ctx.measureText(t).width <= maxW || !cur) cur = t;
+      else { lines.push(cur); cur = w; }
+    }
+    if (cur) lines.push(cur);
+    const lh = size * 1.12;
+    const widest = Math.max(...lines.map((l) => ctx.measureText(l).width));
+    if (lines.length <= maxLines && lines.length * lh <= maxH && widest <= maxW) return { lines, size, lh };
+  }
+  ctx.font = `400 14px "${family}", cursive`;
+  return { lines: [text.slice(0, 60)], size: 14, lh: 16 };
+}
+
+export function drawComposition(
+  ctx: CanvasRenderingContext2D,
+  cfg: BoothConfig,
+  images: (Img | null)[],
+  overlay: Img | null,
+  opts: DrawOptions = {},
+) {
+  const g = computeGeometry(cfg);
+  const { W, H, B, R } = g;
+  const accent = cfg.accent_color;
+  const thin = Math.max(2, rnd(Math.min(W, H) / 400));
+
+  ctx.save();
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = cfg.bg_color;
+  ctx.fillRect(0, 0, W, H);
+
+  // 1. confetti (drawn under everything, so it shows in the margins)
+  if (cfg.frame_style === "confetti") {
+    const rand = lcg(CONFETTI_SEED);
+    const count = rnd((W * H) / 5000);
+    const minS = Math.max(8, rnd(B * 0.2));
+    const maxS = Math.max(minS + 6, rnd(B * 0.5));
+    for (let i = 0; i < count; i++) {
+      const x = rand() * W, y = rand() * H;
+      const s = rnd(minS + rand() * (maxS - minS));
+      const kind = Math.floor(rand() * 3);
+      const pick = rand(), idx = Math.floor(rand() * CONFETTI_COLORS.length);
+      ctx.fillStyle = pick < 0.4 ? accent : CONFETTI_COLORS[idx];
+      const cx = rnd(x), cy = rnd(y), hs = rnd(s / 2);
+      ctx.beginPath();
+      if (kind === 0) ctx.arc(cx, cy, hs, 0, Math.PI * 2);
+      else if (kind === 1) ctx.rect(cx - hs, cy - hs, s, s);
+      else { ctx.moveTo(cx, cy - hs); ctx.lineTo(cx + hs, cy); ctx.lineTo(cx, cy + hs); ctx.lineTo(cx - hs, cy); ctx.closePath(); }
+      ctx.fill();
+    }
+  }
+
+  // 2. photos
+  g.slots.forEach((s, i) => {
+    const rad = Math.min(R, Math.floor(s.w / 2), Math.floor(s.h / 2));
+    ctx.save();
+    roundRectPath(ctx, s.x, s.y, s.w, s.h, rad);
+    ctx.clip();
+    const im = images.length ? images[i % images.length] : null;
+    if (im) {
+      const scale = Math.max(s.w / im.w, s.h / im.h);
+      const dw = im.w * scale, dh = im.h * scale;
+      ctx.drawImage(im.el, s.x + (s.w - dw) / 2, s.y + (s.h - dh) / 2, dw, dh);
+    } else {
+      ctx.fillStyle = cfg.banner_bg_color;
+      ctx.fillRect(s.x, s.y, s.w, s.h);
+    }
+    ctx.restore();
+    if (cfg.frame_style === "clean_border") strokeInside(ctx, s, rad, thin * 2, accent);
+    if (cfg.frame_style === "double_gold") strokeInside(ctx, s, rad, thin, accent);
+  });
+
+  // 3. banner + texts
+  if (g.banner) {
+    const b = g.banner;
+    const rad = Math.min(R, Math.floor(b.w / 2), Math.floor(b.h / 2));
+    ctx.fillStyle = cfg.banner_bg_color;
+    roundRectPath(ctx, b.x, b.y, b.w, b.h, rad);
+    ctx.fill();
+    if (cfg.frame_style === "clean_border") strokeInside(ctx, b, rad, thin * 2, accent);
+    if (cfg.frame_style === "double_gold") strokeInside(ctx, b, rad, thin, accent);
+
+    const cx = b.x + b.w / 2;
+    const maxW = b.w - 2 * g.pad;
+    ctx.fillStyle = cfg.text_color;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    (ctx as CanvasRenderingContext2D & { direction: string }).direction = "rtl";
+    const drawLine = (t: { text: string; size: number; cy: number }, bold: boolean) => {
+      let size = t.size;
+      const w = fontWeight(cfg.font_family, bold);
+      const set = () => (ctx.font = `${w} ${size}px "${cfg.font_family}", sans-serif`);
+      set();
+      while (ctx.measureText(t.text).width > maxW && size > 12) { size -= 2; set(); }
+      ctx.fillText(t.text, cx, t.cy);
+    };
+    const blessing = cfg.layout_mode === "polaroid" ? (opts.blessing ?? "").trim() : "";
+    if (blessing) {
+      // polaroid caption: handwritten blessing on top, a small event title underneath
+      const titleBoxH = g.title ? rnd(b.h * 0.26) : 0;
+      const box = { y: b.y + g.pad * 0.6, h: b.h - titleBoxH - g.pad * 1.2 };
+      const fit = fitText(ctx, blessing, cfg.blessing_font, maxW, box.h, rnd(b.h * 0.34));
+      const top = box.y + (box.h - fit.lines.length * fit.lh) / 2 + fit.lh / 2;
+      ctx.fillStyle = cfg.text_color;
+      fit.lines.forEach((l, i) => ctx.fillText(l, cx, top + i * fit.lh));
+      if (g.title) {
+        let size = Math.min(g.title.size, rnd(titleBoxH * 0.62));
+        const w = fontWeight(cfg.font_family, true);
+        ctx.globalAlpha = 0.75;
+        ctx.font = `${w} ${size}px "${cfg.font_family}", sans-serif`;
+        while (ctx.measureText(g.title.text).width > maxW && size > 12) { size -= 2; ctx.font = `${w} ${size}px "${cfg.font_family}", sans-serif`; }
+        ctx.fillText(g.title.text, cx, b.y + b.h - g.pad * 0.6 - titleBoxH / 2);
+        ctx.globalAlpha = 1;
+      }
+    } else {
+      if (g.title) drawLine(g.title, true);
+      if (g.subtitle) drawLine(g.subtitle, false);
+    }
+  }
+
+  // 4. double gold outer frame lines
+  if (cfg.frame_style === "double_gold" && B >= 8) {
+    const o1 = rnd(B * 0.3), w1 = Math.max(2, rnd(B * 0.12));
+    const o2 = rnd(B * 0.62), w2 = Math.max(1, rnd(B * 0.05));
+    const rr = rnd(R * 0.5);
+    strokeInside(ctx, { x: o1, y: o1, w: W - 2 * o1, h: H - 2 * o1 }, rr, w1, accent);
+    strokeInside(ctx, { x: o2, y: o2, w: W - 2 * o2, h: H - 2 * o2 }, rr, w2, accent);
+  }
+
+  // 5. custom transparent PNG on top
+  if (cfg.frame_style === "custom_png" && overlay) ctx.drawImage(overlay.el, 0, 0, W, H);
+
+  ctx.restore();
+}
+
+/** Procedural "sample portrait" photos for the admin preview (no external assets needed). */
+export function makeSamplePhotos(): Img[] {
+  const palettes = [
+    ["#FBCFE8", "#F9A8D4", "#7C3AED"],
+    ["#BAE6FD", "#7DD3FC", "#0F766E"],
+    ["#FDE68A", "#FCA5A5", "#B45309"],
+    ["#BBF7D0", "#99F6E4", "#1D4ED8"],
+  ];
+  return palettes.map(([a, b, shirt], i) => {
+    const w = 1600, h = 900; // 16:9, like the iPad front camera
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    const x = c.getContext("2d")!;
+    const gr = x.createLinearGradient(0, 0, w, h);
+    gr.addColorStop(0, a); gr.addColorStop(1, b);
+    x.fillStyle = gr; x.fillRect(0, 0, w, h);
+    // bokeh
+    for (let k = 0; k < 14; k++) {
+      x.fillStyle = `rgba(255,255,255,${0.12 + ((k * 37) % 10) / 60})`;
+      x.beginPath(); x.arc(((k * 263 + i * 97) % w), ((k * 149 + i * 53) % h), 30 + ((k * 13) % 50), 0, Math.PI * 2); x.fill();
+    }
+    // people silhouettes (1–3 per shot)
+    const people = (i % 3) + 1;
+    for (let p = 0; p < people; p++) {
+      const cx = w * ((p + 1) / (people + 1));
+      const s = 1 - Math.abs(p - (people - 1) / 2) * 0.08;
+      x.fillStyle = "#F2D3B8";
+      x.beginPath(); x.arc(cx, h * 0.42, 105 * s, 0, Math.PI * 2); x.fill();
+      x.fillStyle = "#4B3621";
+      x.beginPath(); x.arc(cx, h * 0.36, 110 * s, Math.PI, 0); x.fill();
+      x.fillStyle = shirt;
+      x.beginPath(); x.ellipse(cx, h * 0.98, 210 * s, 260 * s, 0, Math.PI, 0); x.fill();
+      x.fillStyle = "#3b2a20";
+      x.beginPath(); x.arc(cx - 35 * s, h * 0.42, 9, 0, Math.PI * 2); x.arc(cx + 35 * s, h * 0.42, 9, 0, Math.PI * 2); x.fill();
+      x.strokeStyle = "#3b2a20"; x.lineWidth = 7;
+      x.beginPath(); x.arc(cx, h * 0.45, 40 * s, 0.15 * Math.PI, 0.85 * Math.PI); x.stroke();
+    }
+    return { el: c, w, h };
+  });
+}
+
+export function loadImage(url: string): Promise<Img> {
+  return new Promise((resolve, reject) => {
+    const im = new Image();
+    im.crossOrigin = "anonymous";
+    im.onload = () => resolve({ el: im, w: im.naturalWidth, h: im.naturalHeight });
+    im.onerror = reject;
+    im.src = url;
+  });
+}
+
+/** Waits for the event fonts (both weights) so canvas text never falls back to a system font. */
+export async function ensureFonts(family: string, extra?: string) {
+  if (typeof document === "undefined" || !document.fonts) return;
+  try {
+    await Promise.race([
+      Promise.all([
+        document.fonts.load(`${fontWeight(family, true)} 40px "${family}"`, "אבג"),
+        document.fonts.load(`400 40px "${family}"`, "אבג"),
+        ...(extra ? [document.fonts.load(`400 40px "${extra}"`, "אבג")] : []),
+      ]),
+      new Promise((r) => setTimeout(r, 3000)),
+    ]);
+  } catch { /* render with whatever is available */ }
+}
+
+/** Renders the final composition at full output resolution (used by /booth). */
+export async function renderFinal(cfg: BoothConfig, shots: Img[], overlay: Img | null, opts: DrawOptions = {}): Promise<HTMLCanvasElement> {
+  await ensureFonts(cfg.font_family, opts.blessing ? cfg.blessing_font : undefined);
+  const g = computeGeometry(cfg);
+  const c = document.createElement("canvas");
+  c.width = g.W; c.height = g.H;
+  drawComposition(c.getContext("2d")!, cfg, shots, overlay, opts);
+  return c;
+}
+
+export function canvasToBlob(c: HTMLCanvasElement, type = "image/jpeg", quality = 0.92): Promise<Blob> {
+  return new Promise((resolve, reject) =>
+    c.toBlob((b) => (b ? resolve(b) : reject(new Error("toBlob failed"))), type, quality));
+}

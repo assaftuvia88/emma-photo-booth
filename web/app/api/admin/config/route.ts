@@ -1,0 +1,113 @@
+import {
+  ASPECT_OPTIONS, BLESSING_FONTS, COVER_FONTS, COVER_STYLES, DEFAULT_COVER, FONT_OPTIONS, FRAME_OPTIONS,
+  isLayout, LAYOUT_OPTIONS, TEMPLATE_KEYS,
+} from "@/lib/config";
+import { checkPin, json, supabaseAdmin } from "@/lib/supabaseAdmin";
+
+export const dynamic = "force-dynamic";
+
+const HEX = /^#[0-9a-fA-F]{6}$/;
+const oneOf = <T extends string>(v: unknown, opts: readonly T[]) => (opts as readonly unknown[]).includes(v) ? (v as T) : undefined;
+const int = (v: unknown, min: number, max: number) =>
+  typeof v === "number" && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : undefined;
+const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : undefined);
+const color = (v: unknown) => (typeof v === "string" && HEX.test(v) ? v : undefined);
+
+const url = (v: unknown) => (v === null ? null : typeof v === "string" && /^https:\/\//.test(v) ? v.slice(0, 500) : undefined);
+
+/** Visual fields only (used for the base config and for every per-design template). */
+function sanitizeTemplate(c: Record<string, unknown>) {
+  const out: Record<string, unknown> = {
+    aspect_ratio: oneOf(c.aspect_ratio, ASPECT_OPTIONS.map((o) => o.value)),
+    frame_style: oneOf(c.frame_style, FRAME_OPTIONS.map((o) => o.value)),
+    custom_overlay_url: url(c.custom_overlay_url),
+    bg_color: color(c.bg_color),
+    accent_color: color(c.accent_color),
+    banner_bg_color: color(c.banner_bg_color),
+    text_color: color(c.text_color),
+    font_family: oneOf(c.font_family, FONT_OPTIONS),
+    font_size: int(c.font_size, 12, 200),
+    border_width: int(c.border_width, 0, 300),
+    photo_gap: int(c.photo_gap, 0, 200),
+    corner_radius: int(c.corner_radius, 0, 300),
+  };
+  for (const k of Object.keys(out)) if (out[k] === undefined || !(TEMPLATE_KEYS as readonly string[]).includes(k)) delete out[k];
+  return out;
+}
+
+function sanitizeCover(v: unknown) {
+  const c = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  return {
+    style: oneOf(c.style, COVER_STYLES.map((o) => o.value)) ?? DEFAULT_COVER.style,
+    title: str(c.title, 120) ?? "",
+    subtitle: str(c.subtitle, 160) ?? "",
+    image_url: url(c.image_url) ?? null,
+    bg_color: color(c.bg_color) ?? DEFAULT_COVER.bg_color,
+    text_color: color(c.text_color) ?? DEFAULT_COVER.text_color,
+    accent_color: color(c.accent_color) ?? DEFAULT_COVER.accent_color,
+    font_family: oneOf(c.font_family, COVER_FONTS) ?? DEFAULT_COVER.font_family,
+    back_text: str(c.back_text, 200) ?? DEFAULT_COVER.back_text,
+  };
+}
+
+/** Whitelist + validate every field before it touches the DB. */
+function sanitize(c: Record<string, unknown>) {
+  const out: Record<string, unknown> = {
+    event_title: str(c.event_title, 120),
+    event_subtitle: str(c.event_subtitle, 160),
+    layout_mode: oneOf(c.layout_mode, LAYOUT_OPTIONS.map((o) => o.value)),
+    aspect_ratio: oneOf(c.aspect_ratio, ASPECT_OPTIONS.map((o) => o.value)),
+    frame_style: oneOf(c.frame_style, FRAME_OPTIONS.map((o) => o.value)),
+    bg_color: color(c.bg_color),
+    accent_color: color(c.accent_color),
+    banner_bg_color: color(c.banner_bg_color),
+    text_color: color(c.text_color),
+    font_family: oneOf(c.font_family, FONT_OPTIONS),
+    font_size: int(c.font_size, 12, 200),
+    border_width: int(c.border_width, 0, 300),
+    photo_gap: int(c.photo_gap, 0, 200),
+    corner_radius: int(c.corner_radius, 0, 300),
+    countdown_seconds: int(c.countdown_seconds, 1, 10),
+    auto_reset_seconds: int(c.auto_reset_seconds, 5, 600),
+    enable_gif: typeof c.enable_gif === "boolean" ? c.enable_gif : undefined,
+    blessing_font: oneOf(c.blessing_font, BLESSING_FONTS),
+  };
+  if (Array.isArray(c.enabled_layouts)) {
+    const en = Array.from(new Set(c.enabled_layouts.filter(isLayout)));
+    if (en.length) { out.enabled_layouts = en; out.layout_mode = en[0]; }
+  }
+  if (c.layout_templates && typeof c.layout_templates === "object") {
+    const t: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(c.layout_templates as Record<string, unknown>))
+      if (isLayout(k) && v && typeof v === "object") t[k] = sanitizeTemplate(v as Record<string, unknown>);
+    out.layout_templates = t;
+  }
+  if (c.album_cover !== undefined) out.album_cover = sanitizeCover(c.album_cover);
+  if (c.custom_overlay_url === null || (typeof c.custom_overlay_url === "string" && /^https:\/\//.test(c.custom_overlay_url)))
+    out.custom_overlay_url = c.custom_overlay_url;
+  if (Array.isArray(c.prompts)) out.prompts = c.prompts.slice(0, 4).map((p) => String(p ?? "").slice(0, 120));
+  for (const k of Object.keys(out)) if (out[k] === undefined) delete out[k];
+  return out;
+}
+
+export async function POST(req: Request) {
+  try {
+    const body = await req.json();
+    if (!(await checkPin(body.pin))) return json({ error: "קוד שגוי" }, 401);
+    const sb = supabaseAdmin();
+
+    if (body.config && typeof body.config === "object") {
+      const patch = sanitize(body.config);
+      const { data, error } = await sb.from("booth_config").update(patch).eq("id", 1).select("*").single();
+      if (error) return json({ error: error.message }, 400);
+      if (typeof body.new_pin === "string" && /^\d{4,12}$/.test(body.new_pin)) {
+        const r = await sb.from("booth_secrets").update({ admin_pin: body.new_pin }).eq("id", 1);
+        if (r.error) return json({ error: r.error.message }, 400);
+      }
+      return json({ ok: true, config: data });
+    }
+    return json({ error: "missing config" }, 400);
+  } catch (e) {
+    return json({ error: (e as Error).message }, 500);
+  }
+}

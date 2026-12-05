@@ -1,0 +1,307 @@
+"use client";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, KeyRound, Loader2, Pencil, RotateCcw, Save, Upload } from "lucide-react";
+import CompositionCanvas from "@/components/CompositionCanvas";
+import {
+  ASPECT_OPTIONS, BLESSING_FONTS, BoothConfig, DIMENSIONS, FONT_OPTIONS, FRAME_OPTIONS, isTemplateKey, LAYOUT_OPTIONS,
+  LayoutMode, layoutLabel, normalizeConfig, pickTemplate, PRESETS, presetFor, resolveLayout, shotCount,
+} from "@/lib/config";
+import { Chips, ColorInput, Field, input, Section, Slider, Toggle } from "./ui";
+
+const SAMPLE_BLESSING = "מזל טוב אמה! שתמיד תחייכי ככה 💕";
+
+export default function DesignTab({ pin, saved }: { pin: string; saved: BoothConfig }) {
+  const [draft, setDraft] = useState<BoothConfig>(saved);
+  const [base, setBase] = useState<BoothConfig>(saved);
+  const [editing, setEditing] = useState<LayoutMode>(saved.enabled_layouts[0]);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [newPin, setNewPin] = useState("");
+  const [showBlessing, setShowBlessing] = useState(true);
+  const [sampleBlessing, setSampleBlessing] = useState(SAMPLE_BLESSING);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  // the album cover is edited (and saved) in its own tab
+  const strip = (c: BoothConfig) => JSON.stringify({ ...c, updated_at: 0, album_cover: 0 });
+  const dirty = strip(draft) !== strip(base);
+  useEffect(() => {
+    if (!dirty) setDraft(saved);
+    setBase(saved);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saved]);
+  useEffect(() => {
+    if (!draft.enabled_layouts.includes(editing)) setEditing(draft.enabled_layouts[0]);
+  }, [draft.enabled_layouts, editing]);
+
+  /** the effective design being edited */
+  const view = useMemo(() => resolveLayout(draft, editing), [draft, editing]);
+  const shots = shotCount(editing);
+
+  /** visual fields go into the design's template, everything else is shared */
+  const set = <K extends keyof BoothConfig>(k: K, v: BoothConfig[K]) =>
+    setDraft((d) => {
+      if (!isTemplateKey(k as string)) return { ...d, [k]: v };
+      const cur = pickTemplate(resolveLayout(d, editing));
+      return { ...d, layout_templates: { ...d.layout_templates, [editing]: { ...cur, [k]: v } } };
+    });
+
+  const toggleLayout = (l: LayoutMode) =>
+    setDraft((d) => {
+      const on = d.enabled_layouts.includes(l);
+      if (on && d.enabled_layouts.length === 1) return d; // at least one design
+      const enabled = on ? d.enabled_layouts.filter((x) => x !== l) : [...d.enabled_layouts, l];
+      const templates = { ...d.layout_templates };
+      if (!on && !templates[l]) templates[l] = pickTemplate(presetFor(l)?.values ?? {});
+      if (!on) setEditing(l);
+      return { ...d, enabled_layouts: enabled, layout_mode: enabled[0], layout_templates: templates };
+    });
+
+  const applyPreset = (p: (typeof PRESETS)[number]) => {
+    const l = p.values.layout_mode!;
+    setDraft((d) => ({
+      ...d,
+      enabled_layouts: d.enabled_layouts.includes(l) ? d.enabled_layouts : [...d.enabled_layouts, l],
+      layout_templates: { ...d.layout_templates, [l]: pickTemplate(p.values) },
+    }));
+    setEditing(l);
+  };
+
+  const save = async () => {
+    setBusy(true); setMsg(null);
+    try {
+      const r = await fetch("/api/admin/config", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ pin, config: { ...draft, album_cover: undefined }, new_pin: newPin || undefined }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error);
+      const fresh = normalizeConfig(d.config);
+      setBase(fresh); setDraft(fresh);
+      if (newPin) { sessionStorage.setItem("booth_admin_pin", newPin); setNewPin(""); }
+      setMsg({ ok: true, text: "נשמר! העמדה מתעדכנת עכשיו ✨" });
+      if (newPin) setTimeout(() => location.reload(), 900);
+    } catch (e) {
+      setMsg({ ok: false, text: (e as Error).message || "שגיאה בשמירה" });
+    } finally { setBusy(false); setTimeout(() => setMsg(null), 4000); }
+  };
+
+  const upload = async (f: File) => {
+    setUploading(true); setMsg(null);
+    try {
+      const fd = new FormData();
+      fd.append("pin", pin); fd.append("file", f); fd.append("kind", "overlay");
+      const r = await fetch("/api/admin/upload", { method: "POST", body: fd });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error);
+      set("custom_overlay_url", d.url);
+      set("frame_style", "custom_png");
+      setMsg({ ok: true, text: "המסגרת הועלתה — לחצו שמירה כדי להחיל" });
+    } catch (e) {
+      setMsg({ ok: false, text: (e as Error).message });
+    } finally { setUploading(false); if (fileRef.current) fileRef.current.value = ""; }
+  };
+
+  const [W, H] = DIMENSIONS[view.aspect_ratio];
+  const multi = draft.enabled_layouts.length > 1;
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+      {/* ---------- Live preview (sticky) ---------- */}
+      <div className="lg:order-2">
+        <div className="space-y-3 lg:sticky lg:top-20">
+          {multi && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm text-slate-500">עורכים כעת:</span>
+              {draft.enabled_layouts.map((l) => (
+                <button key={l} onClick={() => setEditing(l)}
+                  className={`rounded-full px-3 py-1 text-sm font-medium ${editing === l ? "bg-violet-600 text-white" : "bg-white text-slate-600 ring-1 ring-slate-200"}`}>
+                  {layoutLabel(l)}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="rounded-2xl border border-slate-200 bg-[repeating-conic-gradient(#f1f5f9_0%_25%,#fff_0%_50%)] bg-[length:24px_24px] p-4 shadow-sm">
+            <div className={`mx-auto ${H > W ? "max-w-[min(100%,46vh)]" : ""}`}>
+              <CompositionCanvas config={view} blessing={editing === "polaroid" && showBlessing ? sampleBlessing : undefined} />
+            </div>
+          </div>
+          {editing === "polaroid" && (
+            <div className="space-y-2 rounded-xl bg-white p-3 ring-1 ring-slate-200">
+              <Toggle label="תצוגה מקדימה של ברכה על הפולארויד" checked={showBlessing} onChange={setShowBlessing} />
+              {showBlessing && <input className={input} value={sampleBlessing} maxLength={140} onChange={(e) => setSampleBlessing(e.target.value)} />}
+            </div>
+          )}
+          <div className="flex items-center justify-between text-xs text-slate-500">
+            <span dir="ltr">{W}×{H}px · {shots} {shots === 1 ? "shot" : "shots"}</span>
+            {dirty && <span className="font-bold text-amber-600">● שינויים שלא נשמרו</span>}
+          </div>
+          <div className="flex gap-2">
+            <button onClick={save} disabled={busy || (!dirty && !newPin)} className="btn flex-1 bg-violet-600 text-white">
+              {busy ? <Loader2 className="size-5 animate-spin" /> : <Save className="size-5" />} שמור והחל על העמדה
+            </button>
+            <button onClick={() => setDraft(base)} disabled={!dirty} className="btn border border-slate-200 bg-white text-slate-600" title="ביטול שינויים">
+              <RotateCcw className="size-5" />
+            </button>
+          </div>
+          {msg && (
+            <p className={`rounded-xl px-4 py-2 text-sm font-medium ${msg.ok ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>
+              {msg.ok && <Check className="mb-0.5 ml-1 inline size-4" />}{msg.text}
+            </p>
+          )}
+        </div>
+      </div>
+
+      {/* ---------- Controls ---------- */}
+      <div className="space-y-5 lg:order-1">
+        <Section title="🎯 עיצובים שהאורחים יוכלו לבחור">
+          <p className="-mt-2 text-sm text-slate-500">
+            סמנו עיצוב אחד או יותר. כשמסומן יותר מאחד, האורחים בוחרים בעמדה איך להצטלם. לכל עיצוב יש מראה משלו.
+          </p>
+          <div className="grid grid-cols-2 gap-3">
+            {LAYOUT_OPTIONS.map(({ value: l, label }) => {
+              const on = draft.enabled_layouts.includes(l);
+              return (
+                <div key={l} className={`rounded-2xl border-2 p-2 transition ${on ? "border-violet-500 bg-violet-50/60" : "border-slate-200 opacity-70"}`}>
+                  <button type="button" onClick={() => toggleLayout(l)} className="block w-full">
+                    <div className="mx-auto flex h-28 items-center justify-center">
+                      <div className="h-full" style={{ aspectRatio: DIMENSIONS[resolveLayout(draft, l).aspect_ratio].join("/") }}>
+                        <CompositionCanvas config={resolveLayout(draft, l)} className="!rounded !shadow" />
+                      </div>
+                    </div>
+                  </button>
+                  <div className="mt-2 flex items-center gap-2">
+                    <button type="button" onClick={() => toggleLayout(l)}
+                      className={`flex size-5 shrink-0 items-center justify-center rounded-md border-2 ${on ? "border-violet-600 bg-violet-600 text-white" : "border-slate-300"}`}>
+                      {on && <Check className="size-3.5" />}
+                    </button>
+                    <span className="flex-1 text-sm font-bold text-slate-700">{label}<span className="mr-1 text-xs font-normal text-slate-400">· {shotCount(l)} {shotCount(l) === 1 ? "צילום" : "צילומים"}</span></span>
+                    {on && multi && (
+                      <button type="button" onClick={() => setEditing(l)} title="עריכה"
+                        className={`rounded-lg p-1.5 ${editing === l ? "bg-violet-600 text-white" : "text-slate-500 hover:bg-slate-100"}`}>
+                        <Pencil className="size-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </Section>
+
+        <Section title={`⚡ תבניות מהירות`}>
+          <div className="grid grid-cols-2 gap-2">
+            {PRESETS.map((p) => (
+              <button key={p.name} type="button" onClick={() => applyPreset(p)}
+                className="rounded-xl border-2 border-slate-200 p-3 text-right text-sm font-medium text-slate-700 transition hover:border-violet-400 hover:bg-violet-50">
+                <span className="text-xl">{p.emoji}</span><br />{p.name}
+              </button>
+            ))}
+          </div>
+        </Section>
+
+        <div className="rounded-2xl bg-violet-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm">
+          ✏️ ההגדרות הבאות חלות על העיצוב: {layoutLabel(editing)}
+        </div>
+
+        <Section title="📐 מידות">
+          <Field label="יחס תמונה">
+            <Chips value={view.aspect_ratio} onChange={(v) => set("aspect_ratio", v)}
+              options={ASPECT_OPTIONS.map((o) => ({ ...o, sub: DIMENSIONS[o.value].join("×") }))} />
+          </Field>
+        </Section>
+
+        <Section title="🖼️ מסגרת">
+          <Chips value={view.frame_style} onChange={(v) => set("frame_style", v)} options={FRAME_OPTIONS} />
+          {view.frame_style === "custom_png" && (
+            <div className="rounded-xl border-2 border-dashed border-violet-300 bg-violet-50/50 p-4 text-sm">
+              <p className="mb-3 text-slate-600">
+                העלו PNG שקוף במידות <b dir="ltr">{W}×{H}</b>. החלקים השקופים יחשפו את התמונות.
+              </p>
+              <input ref={fileRef} type="file" accept="image/png" className="hidden" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+              <button type="button" onClick={() => fileRef.current?.click()} disabled={uploading} className="btn bg-white text-violet-700 shadow-sm">
+                {uploading ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />} העלאת מסגרת PNG
+              </button>
+              {view.custom_overlay_url && (
+                <div className="mt-3 flex items-center gap-2">
+                  <a href={view.custom_overlay_url} target="_blank" className="truncate text-xs text-violet-600 underline" dir="ltr">{view.custom_overlay_url.split("/").pop()}</a>
+                  <button type="button" onClick={() => set("custom_overlay_url", null)} className="text-xs text-rose-600">הסרה</button>
+                </div>
+              )}
+            </div>
+          )}
+        </Section>
+
+        <Section title="🎨 צבעים ומרווחים">
+          <div className="grid grid-cols-2 gap-3">
+            <ColorInput label="רקע" value={view.bg_color} onChange={(v) => set("bg_color", v)} />
+            <ColorInput label="צבע הדגשה / מסגרת" value={view.accent_color} onChange={(v) => set("accent_color", v)} />
+            <ColorInput label="רקע הבאנר" value={view.banner_bg_color} onChange={(v) => set("banner_bg_color", v)} />
+            <ColorInput label="צבע הטקסט" value={view.text_color} onChange={(v) => set("text_color", v)} />
+          </div>
+          <Slider label="עובי שוליים" value={view.border_width} min={0} max={160} onChange={(v) => set("border_width", v)} />
+          <Slider label="רווח בין תמונות" value={view.photo_gap} min={0} max={100} onChange={(v) => set("photo_gap", v)} />
+          <Slider label="עיגול פינות" value={view.corner_radius} min={0} max={120} onChange={(v) => set("corner_radius", v)} />
+          <Slider label="גודל כותרת" value={view.font_size} min={20} max={160} onChange={(v) => set("font_size", v)} />
+          <Field label="גופן הכותרת">
+            <div className="grid grid-cols-2 gap-2">
+              {FONT_OPTIONS.map((f) => (
+                <button key={f} type="button" onClick={() => set("font_family", f)} style={{ fontFamily: `"${f}"` }}
+                  className={`rounded-xl border-2 px-3 py-2 text-lg ${view.font_family === f ? "border-violet-600 bg-violet-50 text-violet-700" : "border-slate-200 text-slate-700"}`}>
+                  מזל טוב <span className="block text-[11px] text-slate-400" dir="ltr">{f}</span>
+                </button>
+              ))}
+            </div>
+          </Field>
+        </Section>
+
+        <div className="rounded-2xl bg-slate-700 px-4 py-2.5 text-sm font-bold text-white shadow-sm">
+          🌐 מכאן והלאה: הגדרות משותפות לכל העיצובים
+        </div>
+
+        <Section title="✍️ טקסטים והנחיות">
+          <Field label="כותרת האירוע">
+            <input className={input} value={draft.event_title} maxLength={120} onChange={(e) => set("event_title", e.target.value)} />
+          </Field>
+          <Field label="כותרת משנה (אופציונלי)">
+            <input className={input} value={draft.event_subtitle} maxLength={160} placeholder="למשל: 13.12.2026 · אולמי הגן" onChange={(e) => set("event_subtitle", e.target.value)} />
+          </Field>
+          <Field label="כתב יד לברכות (על הפולארויד ובספר האלבום)">
+            <div className="grid grid-cols-2 gap-2">
+              {BLESSING_FONTS.map((f) => (
+                <button key={f} type="button" onClick={() => set("blessing_font", f)} style={{ fontFamily: `"${f}"` }}
+                  className={`rounded-xl border-2 px-3 py-2 text-xl ${draft.blessing_font === f ? "border-violet-600 bg-violet-50 text-violet-700" : "border-slate-200 text-slate-700"}`}>
+                  איזה כיף לחגוג! <span className="block font-sans text-[11px] text-slate-400" dir="ltr">{f}</span>
+                </button>
+              ))}
+            </div>
+          </Field>
+          <div className="space-y-2">
+            <span className="text-sm font-medium text-slate-600">הנחיות לאורחים לפני כל צילום (לפי הסדר, לכל העיצובים)</span>
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="flex items-center gap-2">
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-violet-100 text-sm font-bold text-violet-700">{i + 1}</span>
+                <input className={input} value={draft.prompts[i] ?? ""} maxLength={120}
+                  onChange={(e) => { const p = [...draft.prompts]; p[i] = e.target.value; set("prompts", p); }} />
+              </div>
+            ))}
+            <p className="text-xs text-slate-400">פולארויד ותמונה בודדת משתמשים בהנחיה 1, סטריפ ב-1–3, קולאז' ב-1–4.</p>
+          </div>
+        </Section>
+
+        <Section title="⚙️ התנהגות העמדה">
+          <Slider label="ספירה לאחור לפני כל צילום" value={draft.countdown_seconds} min={1} max={10} unit=" שנ׳" onChange={(v) => set("countdown_seconds", v)} />
+          <Slider label="איפוס אוטומטי אחרי" value={draft.auto_reset_seconds} min={5} max={120} unit=" שנ׳" onChange={(v) => set("auto_reset_seconds", v)} />
+          <Toggle label="יצירת GIF מונפש (בפריסות מרובות תמונות)" checked={draft.enable_gif} onChange={(v) => set("enable_gif", v)} />
+          <Field label="שינוי קוד PIN (אופציונלי)">
+            <div className="flex items-center gap-2">
+              <KeyRound className="size-5 text-slate-400" />
+              <input className={input} inputMode="numeric" dir="ltr" placeholder="4–12 ספרות" value={newPin}
+                onChange={(e) => setNewPin(e.target.value.replace(/\D/g, "").slice(0, 12))} />
+            </div>
+          </Field>
+        </Section>
+      </div>
+    </div>
+  );
+}

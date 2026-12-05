@@ -1,0 +1,186 @@
+"use client";
+import { ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
+
+/**
+ * Hebrew (RTL) flip-book.
+ * pages = [frontCover, ...contentPages, backCover].
+ *
+ * Spread mode (wide screens): the closed front cover sits LEFT of the spine; turning forward lifts the
+ * left-hand leaf and swings it over to the right — exactly like opening a Hebrew book.
+ * Single mode (phones in portrait): one page at a time, the page swings away around its right edge.
+ */
+const PAGE_RATIO = 3 / 4; // width / height
+const FLIP_MS = 750;
+
+type Leaf = { front: ReactNode; back: ReactNode; origin: "left" | "right"; x: number; from: number; to: number };
+type Flip = { dir: 1 | -1; leaf: Leaf; under: { left?: ReactNode; right?: ReactNode; single?: ReactNode }; target: number };
+
+function useViewport() {
+  const [vp, setVp] = useState({ w: 1024, h: 768 });
+  useLayoutEffect(() => {
+    const on = () => setVp({ w: window.innerWidth, h: window.innerHeight });
+    on();
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+  return vp;
+}
+
+const Paper = ({ children, w, h, side }: { children?: ReactNode; w: number; h: number; side?: "left" | "right" | "single" }) => (
+  <div className="relative overflow-hidden bg-[#fffdf8]" style={{ width: w, height: h, containerType: "inline-size" }}>
+    {children}
+    {/* soft shading toward the spine */}
+    {side === "left" && <div className="pointer-events-none absolute inset-y-0 right-0 w-[12%] bg-gradient-to-l from-black/15 to-transparent" />}
+    {side === "right" && <div className="pointer-events-none absolute inset-y-0 left-0 w-[12%] bg-gradient-to-r from-black/15 to-transparent" />}
+  </div>
+);
+
+export default function Book({ pages, controlsColor = "currentColor", reserveTop = 150 }: {
+  pages: ReactNode[]; controlsColor?: string; reserveTop?: number;
+}) {
+  const vp = useViewport();
+  const spread = vp.w >= 700 && vp.w / vp.h > 1.05;
+
+  // ---- geometry ----
+  const availW = vp.w * 0.94, availH = Math.max(260, vp.h - reserveTop - 90);
+  const pageW = Math.floor(spread ? Math.min(availW / 2, availH * PAGE_RATIO) : Math.min(availW, availH * PAGE_RATIO));
+  const pageH = Math.floor(pageW / PAGE_RATIO);
+
+  // ---- page sequence ----
+  const cover = pages[0], back = pages[pages.length - 1];
+  const content = pages.slice(1, -1);
+  const blank = <div className="size-full" />;
+  const S = spread ? [cover, ...content, ...(content.length % 2 ? [blank] : []), back] : pages;
+  const K = spread ? S.length / 2 : S.length - 1; // last index (spread or page)
+
+  const L = (s: number) => S[2 * s] ?? null;          // left page of spread s
+  const R = (s: number) => (s > 0 ? S[2 * s - 1] ?? null : null); // right page of spread s
+
+  const [pos, setPos] = useState(0);
+  const [flip, setFlip] = useState<Flip | null>(null);
+  const [run, setRun] = useState(false);
+  const flipRef = useRef<Flip | null>(null);
+  flipRef.current = flip;
+
+  // keep position valid when pages are added live or the mode changes
+  useEffect(() => { setPos((p) => Math.min(p, K)); }, [K]);
+  const prevSpread = useRef(spread);
+  useEffect(() => {
+    if (prevSpread.current === spread) return;
+    setPos((p) => (spread ? Math.ceil(p / 2) : Math.max(0, p * 2 - 1)));
+    prevSpread.current = spread;
+  }, [spread]);
+
+  const turn = useCallback((dir: 1 | -1) => {
+    if (flipRef.current) return;
+    const s = pos, t = s + dir;
+    if (t < 0 || t > K) return;
+    let f: Flip;
+    if (spread) {
+      f = dir === 1
+        ? { dir, target: t, under: { left: L(t), right: R(s) }, leaf: { front: L(s), back: R(t), origin: "right", x: 0, from: 0, to: 180 } }
+        : { dir, target: t, under: { left: L(s), right: R(t) }, leaf: { front: R(s), back: L(t), origin: "left", x: pageW, from: 0, to: -180 } };
+    } else {
+      f = dir === 1
+        ? { dir, target: t, under: { single: S[t] }, leaf: { front: S[s], back: blank, origin: "right", x: 0, from: 0, to: 180 } }
+        : { dir, target: t, under: { single: S[s] }, leaf: { front: S[t], back: blank, origin: "right", x: 0, from: 180, to: 0 } };
+    }
+    setRun(false);
+    setFlip(f);
+    requestAnimationFrame(() => requestAnimationFrame(() => setRun(true)));
+    setTimeout(() => { setPos(t); setFlip(null); setRun(false); }, FLIP_MS + 30);
+  }, [pos, K, spread, pageW]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const jump = (t: number) => { if (!flipRef.current) setPos(Math.max(0, Math.min(K, t))); };
+
+  // keyboard (RTL: ← = next page)
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.key === "ArrowLeft" || e.key === "PageDown") turn(1);
+      if (e.key === "ArrowRight" || e.key === "PageUp") turn(-1);
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, [turn]);
+
+  // swipe: drag toward the right = forward (lifting the left page over)
+  const touch = useRef<{ x: number; y: number } | null>(null);
+  const onTouchStart = (e: React.TouchEvent) => { touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; };
+  const onTouchEnd = (e: React.TouchEvent) => {
+    const t0 = touch.current; touch.current = null;
+    if (!t0) return;
+    const dx = e.changedTouches[0].clientX - t0.x, dy = e.changedTouches[0].clientY - t0.y;
+    if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.2) turn(dx > 0 ? 1 : -1);
+  };
+
+  // ---- what is visible ----
+  const shown = flip ? flip.target : pos;
+  const shift = spread ? (shown === 0 ? pageW / 2 : shown === K ? -pageW / 2 : 0) : 0;
+  const leftNode = flip ? flip.under.left : L(pos);
+  const rightNode = flip ? flip.under.right : R(pos);
+  const singleNode = flip ? flip.under.single : S[pos];
+
+  const label = spread
+    ? pos === 0 ? "כריכה" : pos === K ? "כריכה אחורית" : `עמודים ${2 * pos - 1}–${Math.min(2 * pos, content.length)} מתוך ${content.length}`
+    : pos === 0 ? "כריכה" : pos === K ? "כריכה אחורית" : `עמוד ${pos} מתוך ${content.length}`;
+
+  const leafFace = (node: ReactNode, back = false, side: "left" | "right" | "single" = "single") => (
+    <div className="absolute inset-0" style={{ backfaceVisibility: "hidden", WebkitBackfaceVisibility: "hidden", transform: back ? "rotateY(180deg)" : undefined }}>
+      <Paper w={pageW} h={pageH} side={side}>{node}</Paper>
+    </div>
+  );
+
+  return (
+    <div className="flex flex-col items-center gap-4" dir="ltr">
+      <div
+        className="relative select-none"
+        style={{ width: spread ? pageW * 2 : pageW, height: pageH, perspective: pageW * 4, transform: `translateX(${shift}px)`, transition: `transform ${FLIP_MS}ms ease` }}
+        onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}
+      >
+        {/* static pages */}
+        {spread ? (
+          <>
+            <div className="absolute left-0 top-0 shadow-[0_20px_50px_-15px_rgba(0,0,0,.45)]" style={{ visibility: leftNode ? "visible" : "hidden" }}>
+              <Paper w={pageW} h={pageH} side="left">{leftNode}</Paper>
+            </div>
+            <div className="absolute top-0 shadow-[0_20px_50px_-15px_rgba(0,0,0,.45)]" style={{ left: pageW, visibility: rightNode ? "visible" : "hidden" }}>
+              <Paper w={pageW} h={pageH} side="right">{rightNode}</Paper>
+            </div>
+          </>
+        ) : (
+          <div className="absolute inset-0 shadow-[0_20px_50px_-15px_rgba(0,0,0,.45)]">
+            <Paper w={pageW} h={pageH}>{singleNode}</Paper>
+          </div>
+        )}
+
+        {/* turning leaf */}
+        {flip && (
+          <div className="absolute top-0 z-10"
+            style={{
+              left: flip.leaf.x, width: pageW, height: pageH, transformStyle: "preserve-3d",
+              transformOrigin: `${flip.leaf.origin} center`,
+              transform: `rotateY(${run ? flip.leaf.to : flip.leaf.from}deg)`,
+              transition: run ? `transform ${FLIP_MS}ms cubic-bezier(.45,.05,.35,1)` : "none",
+            }}>
+            {leafFace(flip.leaf.front, false, spread ? (flip.dir === 1 ? "left" : "right") : "single")}
+            {leafFace(flip.leaf.back, true, spread ? (flip.dir === 1 ? "right" : "left") : "single")}
+          </div>
+        )}
+
+        {/* tap zones (left half = next, right half = previous) */}
+        <button aria-label="הבא" onClick={() => turn(1)} className="absolute inset-y-0 left-0 z-20 w-[18%] cursor-pointer" />
+        <button aria-label="הקודם" onClick={() => turn(-1)} className="absolute inset-y-0 right-0 z-20 w-[18%] cursor-pointer" />
+      </div>
+
+      {/* controls (visual order matches RTL reading) */}
+      <div className="flex items-center gap-2" style={{ color: controlsColor }}>
+        <button onClick={() => jump(K)} disabled={pos === K} className="rounded-full p-2 hover:bg-black/5 disabled:opacity-30" title="לסוף — התמונות האחרונות"><ChevronsLeft className="size-5" /></button>
+        <button onClick={() => turn(1)} disabled={pos === K} className="rounded-full bg-black/5 p-3 hover:bg-black/10 disabled:opacity-30" title="הבא"><ChevronLeft className="size-6" /></button>
+        <span className="min-w-40 text-center text-sm font-medium" dir="rtl">{label}</span>
+        <button onClick={() => turn(-1)} disabled={pos === 0} className="rounded-full bg-black/5 p-3 hover:bg-black/10 disabled:opacity-30" title="הקודם"><ChevronRight className="size-6" /></button>
+        <button onClick={() => jump(0)} disabled={pos === 0} className="rounded-full p-2 hover:bg-black/5 disabled:opacity-30" title="לכריכה"><ChevronsRight className="size-5" /></button>
+      </div>
+    </div>
+  );
+}

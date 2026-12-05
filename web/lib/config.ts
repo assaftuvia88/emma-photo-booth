@@ -1,0 +1,267 @@
+export type LayoutMode = "single" | "polaroid" | "strip_3" | "collage_2x2";
+export type AspectRatio = "3:2" | "2:3" | "4:5" | "1:1" | "9:16";
+export type FrameStyle = "none" | "clean_border" | "double_gold" | "confetti" | "custom_png";
+export type FontFamily = "Heebo" | "Rubik" | "Varela Round" | "Secular One";
+
+export interface BoothConfig {
+  id: number;
+  event_title: string;
+  event_subtitle: string;
+  layout_mode: LayoutMode;
+  aspect_ratio: AspectRatio;
+  frame_style: FrameStyle;
+  custom_overlay_url: string | null;
+  bg_color: string;
+  accent_color: string;
+  banner_bg_color: string;
+  text_color: string;
+  font_family: FontFamily;
+  font_size: number;
+  border_width: number;
+  photo_gap: number;
+  corner_radius: number;
+  prompts: string[];
+  countdown_seconds: number;
+  auto_reset_seconds: number;
+  enable_gif: boolean;
+  enabled_layouts: LayoutMode[];
+  layout_templates: Partial<Record<LayoutMode, Partial<TemplateFields>>>;
+  blessing_font: BlessingFont;
+  album_cover: AlbumCover;
+  updated_at?: string;
+}
+
+/** Visual fields that each design (layout) can override. Everything else is shared. */
+export const TEMPLATE_KEYS = [
+  "aspect_ratio", "frame_style", "custom_overlay_url", "bg_color", "accent_color", "banner_bg_color",
+  "text_color", "font_family", "font_size", "border_width", "photo_gap", "corner_radius",
+] as const;
+export type TemplateKey = (typeof TEMPLATE_KEYS)[number];
+export type TemplateFields = Pick<BoothConfig, TemplateKey>;
+export const isTemplateKey = (k: string): k is TemplateKey => (TEMPLATE_KEYS as readonly string[]).includes(k);
+
+export type BlessingFont = "Gveret Levin" | "Amatic SC" | "Playpen Sans Hebrew" | "Solitreo";
+export const BLESSING_FONTS: BlessingFont[] = ["Gveret Levin", "Amatic SC", "Playpen Sans Hebrew", "Solitreo"];
+
+export type CoverStyle = "classic" | "photo" | "minimal";
+export type CoverFont = "Secular One" | "Frank Ruhl Libre" | "Suez One" | "Bellefair" | "Heebo" | "Rubik" | "Varela Round" | "Karantina" | "Gveret Levin";
+export const COVER_FONTS: CoverFont[] = ["Secular One", "Frank Ruhl Libre", "Suez One", "Bellefair", "Karantina", "Gveret Levin", "Heebo", "Rubik", "Varela Round"];
+export const COVER_STYLES: { value: CoverStyle; label: string }[] = [
+  { value: "classic", label: "קלאסי עם מסגרת" },
+  { value: "photo", label: "תמונה על כל הכריכה" },
+  { value: "minimal", label: "מינימליסטי" },
+];
+
+export interface AlbumCover {
+  style: CoverStyle;
+  title: string;          // empty → event_title
+  subtitle: string;       // empty → event_subtitle
+  image_url: string | null;
+  bg_color: string;
+  text_color: string;
+  accent_color: string;
+  font_family: CoverFont;
+  back_text: string;
+}
+
+export const DEFAULT_COVER: AlbumCover = {
+  style: "classic",
+  title: "",
+  subtitle: "",
+  image_url: null,
+  bg_color: "#5B2A3C",
+  text_color: "#F6E7C1",
+  accent_color: "#D4AF37",
+  font_family: "Frank Ruhl Libre",
+  back_text: "תודה שחגגתם איתנו 💛",
+};
+
+export interface PhotoSession {
+  id: string;
+  final_image_url: string | null;
+  gif_url: string | null;
+  raw_photo_urls: string[];
+  guest_message: string | null;
+  layout_mode: LayoutMode | null;
+  template: BoothConfig | null;
+  blessing_image_url: string | null;
+  created_at: string;
+}
+
+export const SESSION_COLUMNS =
+  "id,final_image_url,gif_url,raw_photo_urls,guest_message,layout_mode,template,blessing_image_url,created_at";
+
+/** The image to show for a session: the blessing-stamped polaroid if there is one. */
+export const displayImage = (s: Pick<PhotoSession, "blessing_image_url" | "final_image_url">) =>
+  s.blessing_image_url ?? s.final_image_url;
+
+export const DEFAULT_PROMPTS = [
+  "חייכו גדול! 😁",
+  "פרצוף מצחיק! 🤪",
+  "כולם מתחבקים! 🤗",
+  "פוזה של כוכבים! ⭐",
+];
+
+export const DEFAULT_CONFIG: BoothConfig = {
+  id: 1,
+  event_title: "יום הולדת שמח אמה!",
+  event_subtitle: "",
+  layout_mode: "collage_2x2",
+  aspect_ratio: "3:2",
+  frame_style: "double_gold",
+  custom_overlay_url: null,
+  bg_color: "#FDF4F8",
+  accent_color: "#D4AF37",
+  banner_bg_color: "#FFFCF5",
+  text_color: "#B98C1E",
+  font_family: "Heebo",
+  font_size: 56,
+  border_width: 36,
+  photo_gap: 24,
+  corner_radius: 16,
+  prompts: DEFAULT_PROMPTS,
+  countdown_seconds: 3,
+  auto_reset_seconds: 25,
+  enable_gif: true,
+  enabled_layouts: ["collage_2x2"],
+  layout_templates: {},
+  blessing_font: "Gveret Levin",
+  album_cover: DEFAULT_COVER,
+};
+
+export const DIMENSIONS: Record<AspectRatio, [number, number]> = {
+  "3:2": [1800, 1200],
+  "2:3": [1200, 1800],
+  "4:5": [1200, 1500],
+  "1:1": [1500, 1500],
+  "9:16": [1080, 1920],
+};
+
+export const SHOTS_BY_LAYOUT: Record<LayoutMode, number> = {
+  single: 1,
+  polaroid: 1,
+  strip_3: 3,
+  collage_2x2: 4,
+};
+
+export const shotCount = (l: LayoutMode) => SHOTS_BY_LAYOUT[l] ?? 4;
+
+export const LAYOUT_OPTIONS: { value: LayoutMode; label: string }[] = [
+  { value: "single", label: "תמונה בודדת" },
+  { value: "polaroid", label: "פולארויד" },
+  { value: "strip_3", label: "סטריפ 3 תמונות" },
+  { value: "collage_2x2", label: "קולאז' 2×2" },
+];
+
+export const ASPECT_OPTIONS: { value: AspectRatio; label: string }[] = [
+  { value: "3:2", label: "3:2 · 10×15 לרוחב" },
+  { value: "2:3", label: "2:3 · 10×15 לאורך" },
+  { value: "4:5", label: "4:5 · אינסטגרם" },
+  { value: "1:1", label: "1:1 · ריבוע" },
+  { value: "9:16", label: "9:16 · סטורי" },
+];
+
+export const FRAME_OPTIONS: { value: FrameStyle; label: string }[] = [
+  { value: "none", label: "ללא" },
+  { value: "clean_border", label: "מסגרת נקייה" },
+  { value: "double_gold", label: "זהב כפול" },
+  { value: "confetti", label: "קונפטי" },
+  { value: "custom_png", label: "PNG מותאם" },
+];
+
+export const FONT_OPTIONS: FontFamily[] = ["Heebo", "Rubik", "Varela Round", "Secular One"];
+
+/** Fonts that ship a real bold weight (others render at 400 to avoid faux-bold). */
+export const BOLD_FONTS: FontFamily[] = ["Heebo", "Rubik"];
+
+export interface Preset {
+  name: string;
+  emoji: string;
+  values: Partial<BoothConfig>;
+}
+
+export const PRESETS: Preset[] = [
+  {
+    name: "קולאז' 4 תמונות 10×15",
+    emoji: "🖼️",
+    values: {
+      layout_mode: "collage_2x2", aspect_ratio: "3:2", frame_style: "double_gold",
+      bg_color: "#FDF4F8", accent_color: "#D4AF37", banner_bg_color: "#FFFCF5", text_color: "#B98C1E",
+      font_family: "Heebo", font_size: 56, border_width: 36, photo_gap: 24, corner_radius: 16,
+    },
+  },
+  {
+    name: "תמונה בודדת עם מסגרת זהב",
+    emoji: "✨",
+    values: {
+      layout_mode: "single", aspect_ratio: "2:3", frame_style: "double_gold",
+      bg_color: "#1F1B16", accent_color: "#D4AF37", banner_bg_color: "#2A241C", text_color: "#E8C766",
+      font_family: "Secular One", font_size: 64, border_width: 60, photo_gap: 28, corner_radius: 10,
+    },
+  },
+  {
+    name: "פולארויד רטרו",
+    emoji: "📷",
+    values: {
+      layout_mode: "polaroid", aspect_ratio: "4:5", frame_style: "none",
+      bg_color: "#FAF7F0", accent_color: "#C9B79C", banner_bg_color: "#FAF7F0", text_color: "#3B3A36",
+      font_family: "Varela Round", font_size: 60, border_width: 64, photo_gap: 20, corner_radius: 4,
+    },
+  },
+  {
+    name: "סטריפ 3 תמונות לסטורי",
+    emoji: "🎞️",
+    values: {
+      layout_mode: "strip_3", aspect_ratio: "9:16", frame_style: "confetti",
+      bg_color: "#FFF0F6", accent_color: "#EC4899", banner_bg_color: "#FFFFFF", text_color: "#BE185D",
+      font_family: "Rubik", font_size: 64, border_width: 48, photo_gap: 20, corner_radius: 24,
+    },
+  },
+];
+
+const LAYOUTS: LayoutMode[] = ["single", "polaroid", "strip_3", "collage_2x2"];
+export const isLayout = (v: unknown): v is LayoutMode => LAYOUTS.includes(v as LayoutMode);
+
+export function normalizeConfig(raw: Partial<BoothConfig> | null | undefined): BoothConfig {
+  const c = { ...DEFAULT_CONFIG, ...(raw ?? {}) } as BoothConfig;
+  const p = Array.isArray(c.prompts) ? c.prompts.map(String) : [];
+  c.prompts = [0, 1, 2, 3].map((i) => p[i] ?? DEFAULT_PROMPTS[i]);
+  const en = Array.isArray(c.enabled_layouts) ? c.enabled_layouts.filter(isLayout) : [];
+  c.enabled_layouts = en.length ? Array.from(new Set(en)) : [isLayout(c.layout_mode) ? c.layout_mode : "collage_2x2"];
+  c.layout_templates = c.layout_templates && typeof c.layout_templates === "object" ? c.layout_templates : {};
+  c.album_cover = { ...DEFAULT_COVER, ...(c.album_cover ?? {}) };
+  if (!BLESSING_FONTS.includes(c.blessing_font)) c.blessing_font = "Gveret Levin";
+  return c;
+}
+
+/** Effective config for one design: shared settings + that design's visual overrides. */
+export function resolveLayout(cfg: BoothConfig, layout: LayoutMode): BoothConfig {
+  const t = cfg.layout_templates?.[layout] ?? {};
+  const out: BoothConfig = { ...cfg, layout_mode: layout };
+  for (const k of TEMPLATE_KEYS) if (t[k] !== undefined) (out as unknown as Record<string, unknown>)[k] = t[k];
+  return out;
+}
+
+/** Just the visual fields of a config. */
+export function pickTemplate(c: Partial<BoothConfig>): Partial<TemplateFields> {
+  const out: Record<string, unknown> = {};
+  for (const k of TEMPLATE_KEYS) if (c[k] !== undefined) out[k] = c[k];
+  return out as Partial<TemplateFields>;
+}
+
+export const layoutLabel = (l: LayoutMode) => LAYOUT_OPTIONS.find((o) => o.value === l)?.label ?? l;
+export const presetFor = (l: LayoutMode) => PRESETS.find((p) => p.values.layout_mode === l);
+
+export function siteUrl(): string {
+  const env = process.env.NEXT_PUBLIC_SITE_URL;
+  if (env) return env.replace(/\/$/, "");
+  if (typeof window !== "undefined") return window.location.origin;
+  return "";
+}
+
+const ID_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+/** 8-char URL-safe slug (no look-alike characters). */
+export function newSessionId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  return Array.from(bytes, (b) => ID_ALPHABET[b % ID_ALPHABET.length]).join("");
+}

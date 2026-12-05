@@ -1,0 +1,72 @@
+"use client";
+import { AlbumCover } from "@/lib/config";
+
+/** Sizes use container-query units (cqw) so the cover scales with the book page. */
+const linen = (bg: string) =>
+  `repeating-linear-gradient(45deg, rgba(255,255,255,.035) 0 2px, transparent 2px 6px), repeating-linear-gradient(-45deg, rgba(0,0,0,.04) 0 2px, transparent 2px 7px), ${bg}`;
+
+export function FrontCover({ cover, title, subtitle }: { cover: AlbumCover; title: string; subtitle: string }) {
+  const t = cover.title.trim() || title;
+  const st = cover.subtitle.trim() || subtitle;
+  const font = `"${cover.font_family}", serif`;
+
+  if (cover.style === "photo" && cover.image_url) {
+    return (
+      <div className="relative size-full overflow-hidden" style={{ background: cover.bg_color, containerType: "inline-size" }}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={cover.image_url} alt="" className="absolute inset-0 size-full object-cover" />
+        <div className="absolute inset-0" style={{ background: `linear-gradient(to top, ${cover.bg_color}F2 0%, ${cover.bg_color}80 35%, transparent 65%)` }} />
+        <div className="absolute inset-x-0 bottom-0 p-[7cqw] text-center" style={{ color: cover.text_color, fontFamily: font }}>
+          <div className="mx-auto mb-[3cqw] h-[0.6cqw] w-[18cqw]" style={{ background: cover.accent_color }} />
+          <h1 className="text-[11cqw] leading-[1.05]">{t}</h1>
+          {st && <p className="mt-[2cqw] text-[4.5cqw] opacity-90">{st}</p>}
+        </div>
+      </div>
+    );
+  }
+
+  if (cover.style === "minimal") {
+    return (
+      <div className="size-full" style={{ background: cover.bg_color, color: cover.text_color, fontFamily: font, containerType: "inline-size" }}>
+        <div className="flex size-full flex-col items-center justify-center gap-[4cqw] p-[10cqw] text-center">
+          <h1 className="text-[11cqw] leading-[1.05]">{t}</h1>
+          <div className="h-[0.4cqw] w-[30cqw]" style={{ background: cover.accent_color }} />
+          {st && <p className="text-[4.5cqw] opacity-85">{st}</p>}
+        </div>
+      </div>
+    );
+  }
+
+  // classic: linen texture, double gold frame, optional framed photo
+  return (
+    <div className="relative size-full" style={{ background: linen(cover.bg_color), color: cover.text_color, fontFamily: font, containerType: "inline-size" }}>
+      <div className="absolute inset-[4.5cqw] rounded-[1.5cqw] border-[0.7cqw]" style={{ borderColor: cover.accent_color }} />
+      <div className="absolute inset-[6.5cqw] rounded-[1cqw] border-[0.3cqw]" style={{ borderColor: cover.accent_color }} />
+      <div className="relative flex size-full flex-col items-center justify-center gap-[3.5cqw] p-[14cqw] text-center">
+        {cover.image_url ? (
+          <div className="aspect-[4/5] w-[52cqw] overflow-hidden rounded-t-full border-[0.8cqw] shadow-lg" style={{ borderColor: cover.accent_color }}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={cover.image_url} alt="" className="size-full object-cover" />
+          </div>
+        ) : (
+          <span className="text-[9cqw]" style={{ color: cover.accent_color }}>✦</span>
+        )}
+        <h1 className="text-[10cqw] leading-[1.08]">{t}</h1>
+        {st && <p className="text-[4.5cqw] opacity-90">{st}</p>}
+        <span className="text-[4cqw] tracking-[1cqw]" style={{ color: cover.accent_color }}>❦</span>
+      </div>
+    </div>
+  );
+}
+
+export function BackCover({ cover, title }: { cover: AlbumCover; title: string }) {
+  return (
+    <div className="size-full" style={{ background: linen(cover.bg_color), color: cover.text_color, fontFamily: `"${cover.font_family}", serif`, containerType: "inline-size" }}>
+      <div className="flex size-full flex-col items-center justify-center gap-[4cqw] p-[12cqw] text-center">
+        <span className="text-[7cqw]" style={{ color: cover.accent_color }}>✦</span>
+        <p className="text-[7.5cqw] leading-snug">{cover.back_text}</p>
+        <p className="text-[3.8cqw] opacity-70">{cover.title.trim() || title}</p>
+      </div>
+    </div>
+  );
+}
