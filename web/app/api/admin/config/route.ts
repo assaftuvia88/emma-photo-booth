@@ -2,6 +2,7 @@ import {
   ASPECT_OPTIONS, BLESSING_FONTS, BUILTIN_BACKDROPS, COVER_FONTS, COVER_STYLES, DEFAULT_COVER, FONT_OPTIONS, FRAME_OPTIONS,
   isLayout, LAYOUT_OPTIONS, SCREENSAVER_OPTIONS, TEMPLATE_KEYS,
 } from "@/lib/config";
+import { isTextKey } from "@/lib/texts";
 import { checkPin, errorResponse, json, rpcError, supabaseAdmin } from "@/lib/supabaseAdmin";
 
 export const dynamic = "force-dynamic";
@@ -34,6 +35,18 @@ const overlayUrl = bucketUrl("overlays");
 const coverUrl = bucketUrl("covers");
 const backdropUrl = bucketUrl("backdrops");
 const unit = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : undefined);
+
+/** Text overrides: only known keys, strings ≤ 200 chars; empty strings are dropped (= default). */
+function sanitizeTexts(v: unknown) {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+    if (!isTextKey(k) || typeof val !== "string") continue;
+    const t = val.replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, "").trim().slice(0, 200);
+    if (t) out[k] = t;
+  }
+  return out;
+}
 
 /** Green-screen backdrops: built-ins ("builtin:<key>") or images uploaded to booth-media/backdrops/. */
 function sanitizeBackdrops(v: unknown) {
@@ -117,6 +130,7 @@ function sanitize(c: Record<string, unknown>) {
     logo_text: typeof c.logo_text === "string" && c.logo_text.trim() ? c.logo_text.trim().slice(0, 40) : undefined,
     screensaver_style: oneOf(c.screensaver_style, SCREENSAVER_OPTIONS.map((o) => o.value)),
     screensaver_tagline: str(c.screensaver_tagline, 80)?.trim(),
+    texts: sanitizeTexts(c.texts),
     chroma_enabled: typeof c.chroma_enabled === "boolean" ? c.chroma_enabled : undefined,
     chroma_key_color: color(c.chroma_key_color),
     chroma_similarity: unit(c.chroma_similarity),

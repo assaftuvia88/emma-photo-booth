@@ -28,6 +28,8 @@ export interface BoothConfig {
   /** tablet idle screen look, and the line under the logo on it */
   screensaver_style: ScreensaverStyle;
   screensaver_tagline: string;
+  /** overrides of guest-facing texts (lib/texts.ts); missing/empty = default */
+  texts: Record<string, string>;
   /** green screen: replace the key colour with the guest's chosen backdrop */
   chroma_enabled: boolean;
   chroma_key_color: string;
@@ -182,6 +184,7 @@ export const DEFAULT_CONFIG: BoothConfig = {
   logo_text: "Emma's Circus",
   screensaver_style: "circus",
   screensaver_tagline: "✦ ברוכים הבאים לקרקס ✦",
+  texts: {},
   chroma_enabled: false,
   chroma_key_color: "#00B140",
   chroma_similarity: 0.3,
@@ -337,6 +340,7 @@ export function normalizeConfig(raw: Partial<BoothConfig> | null | undefined): B
   c.logo_text = (typeof c.logo_text === "string" && c.logo_text.trim()) || "Emma's Circus";
   if (!SCREENSAVER_OPTIONS.some((o) => o.value === c.screensaver_style)) c.screensaver_style = "circus";
   if (typeof c.screensaver_tagline !== "string") c.screensaver_tagline = "";
+  if (!c.texts || typeof c.texts !== "object" || Array.isArray(c.texts)) c.texts = {};
   const bd = Array.isArray(c.backdrops) ? c.backdrops.filter((b) => b && typeof b.id === "string" && typeof b.src === "string") : [];
   c.backdrops = bd.length ? bd : DEFAULT_BACKDROPS;
   const en = Array.isArray(c.enabled_layouts) ? c.enabled_layouts.filter(isLayout) : [];

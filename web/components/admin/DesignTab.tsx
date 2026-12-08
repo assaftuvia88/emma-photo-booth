@@ -25,7 +25,7 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
   const fileRef = useRef<HTMLInputElement>(null);
 
   // the album cover is edited (and saved) in its own tab
-  const OTHER_TABS = { updated_at: 0, album_cover: 0, chroma_enabled: 0, chroma_key_color: 0, chroma_similarity: 0, chroma_smoothness: 0, chroma_spill: 0, realism: 0, backdrops: 0 };
+  const OTHER_TABS = { updated_at: 0, album_cover: 0, chroma_enabled: 0, chroma_key_color: 0, chroma_similarity: 0, chroma_smoothness: 0, chroma_spill: 0, realism: 0, backdrops: 0, texts: 0 };
   const strip = (c: BoothConfig) => JSON.stringify({ ...c, ...OTHER_TABS });
   const dirty = strip(draft) !== strip(base);
   // a newer saved config arrived (Realtime / after save): adopt it unless the admin has unsaved edits.
@@ -80,7 +80,7 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
         body: JSON.stringify({
           pin, new_pin: newPin || undefined,
           // fields owned by the cover and green-screen tabs are saved there, never overwritten from here
-          config: { ...draft, album_cover: undefined, chroma_enabled: undefined, chroma_key_color: undefined, chroma_similarity: undefined, chroma_smoothness: undefined, chroma_spill: undefined, realism: undefined, backdrops: undefined },
+          config: { ...draft, album_cover: undefined, chroma_enabled: undefined, chroma_key_color: undefined, chroma_similarity: undefined, chroma_smoothness: undefined, chroma_spill: undefined, realism: undefined, backdrops: undefined, texts: undefined },
         }),
       });
       const d = await r.json();

@@ -92,6 +92,8 @@
   }
   /* the canvas behind everything takes the event colour, so a fullscreen/safe-area gap is never white */
   body { background: var(--bg, #fff); }
+  #booth-root:fullscreen { width: 100vw !important; height: 100vh !important; inset: 0; }
+  #booth-root:-webkit-full-screen { width: 100vw !important; height: 100vh !important; inset: 0; }
   input[type="range"] { accent-color: #7c3aed; }
 }
 

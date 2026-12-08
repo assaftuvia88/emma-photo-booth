@@ -15,6 +15,7 @@ import {
   claimTurn, fetchQueueStatus, joinQueue, leaveQueue, QUEUE_COLUMNS, QueueRow, QueueState, saveToken, updateQueue, useQueueToken,
 } from "@/lib/queue";
 import CircusLogo from "@/components/circus/CircusLogo";
+import { makeT } from "@/lib/texts";
 
 const LAYOUT_ICON: Record<LayoutMode, LucideIcon> = {
   single: ImageIcon, polaroid: SquareUser, strip_3: GalleryVertical, collage_2x2: LayoutGrid,
@@ -87,6 +88,7 @@ type Step = "name" | "design" | "backdrop";
 export default function QueuePage() {
   const { config } = useBoothConfig();
   useThemeVars(config);
+  const t = makeT(config);
   const router = useRouter();
   const token = useQueueToken();
 
@@ -231,7 +233,7 @@ export default function QueuePage() {
     try { await joinQueue(name.trim(), l, b); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
   const nextFromName = () => {
-    if (!name.trim()) { setErr("כתבו שם כדי שיראו מי בתור"); return; }
+    if (!name.trim()) { setErr(t("q_name_err")); return; }
     unlockAudio(); // this tap unlocks sound, so we can ring when the turn arrives
     setErr(null);
     if (layouts.length > 1) setStep("design");
@@ -243,7 +245,7 @@ export default function QueuePage() {
     if (backdrops.length) setStep("backdrop"); else join(l, null);
   };
   const leave = async () => {
-    if (!token || !window.confirm("לצאת מהתור? המקום שלכם יימחק")) return;
+    if (!token || !window.confirm(t("q_leave_confirm"))) return;
     setBusy(true);
     try { await leaveQueue(token); setState(null); setStep("name"); } finally { setBusy(false); }
   };
@@ -284,10 +286,10 @@ export default function QueuePage() {
   return (
     <main className="event-theme event-glow relative flex min-h-dvh flex-col pb-[max(1.25rem,env(safe-area-inset-bottom))]">
       {inLine && (
-        <button onClick={() => setShowLine(true)} aria-label="הצגת כל התור"
+        <button onClick={() => setShowLine(true)} aria-label={t("q_line_btn")}
           className="glass absolute left-3 top-[max(.75rem,env(safe-area-inset-top))] z-20 flex min-h-11 items-center gap-1.5 rounded-full px-4 text-sm font-bold"
           style={{ color: "var(--ink)" }}>
-          <Users className="size-4" /> מי בתור
+          <Users className="size-4" /> {t("q_line_btn")}
         </button>
       )}
 
@@ -302,13 +304,13 @@ export default function QueuePage() {
         {!inLine && !resuming && (
           !config.queue_enabled ? (
             <div className="glass animate-rise w-full max-w-sm rounded-3xl p-6 text-center">
-              <p className="text-2xl font-black">התור סגור כרגע</p>
+              <p className="text-2xl font-black">{t("q_closed")}</p>
               <Link href="/album" className="btn btn-ghost mt-5 w-full">לאלבום 📸</Link>
             </div>
           ) : (
             <div className="glass animate-rise w-full max-w-sm space-y-4 rounded-3xl p-5 text-center">
               {state?.status === "skipped" && step === "name" && (
-                <p className="rounded-2xl bg-amber-50 px-4 py-3 font-semibold text-amber-800">התור שלכם עבר 😕 אפשר להירשם שוב</p>
+                <p className="rounded-2xl bg-amber-50 px-4 py-3 font-semibold text-amber-800">{t("q_skipped")}</p>
               )}
               {step !== "name" && (
                 <button type="button" onClick={() => setStep(step === "backdrop" && layouts.length > 1 ? "design" : "name")}
@@ -320,36 +322,36 @@ export default function QueuePage() {
               {step === "name" && (
                 <form onSubmit={(e) => { e.preventDefault(); nextFromName(); }} className="space-y-4">
                   <div>
-                    <p className="text-2xl font-black">נרשמים לצילום 🎪</p>
-                    <p className="mt-1 text-sm font-semibold" style={{ color: "var(--ink)" }}>שם, סוג תמונה ורקע, ואתם בתור</p>
+                    <p className="text-2xl font-black">{t("q_title")}</p>
+                    <p className="mt-1 text-sm font-semibold" style={{ color: "var(--ink)" }}>{t("q_sub")}</p>
                   </div>
                   <input value={name} onChange={(e) => { setName(e.target.value.slice(0, 40)); setErr(null); }} autoComplete="given-name" enterKeyHint="next"
-                    aria-label="השם שלכם" placeholder="השם שלכם"
+                    aria-label={t("q_name_ph")} placeholder={t("q_name_ph")}
                     className="w-full rounded-2xl border-2 bg-white px-4 py-4 text-center text-xl text-slate-800 outline-none"
                     style={{ borderColor: "var(--accent)" }} />
                   <button type="submit" disabled={busy} className="btn btn-accent min-h-16 w-full text-xl">
-                    {busy ? <Loader2 className="size-6 animate-spin" /> : "המשך"}
+                    {busy ? <Loader2 className="size-6 animate-spin" /> : t("q_continue")}
                   </button>
                 </form>
               )}
 
               {step === "design" && (
                 <>
-                  <p className="text-2xl font-black">איזה סוג תמונה?</p>
+                  <p className="text-2xl font-black">{t("q_design_title")}</p>
                   <DesignPicker layouts={layouts} value={chosenLayout} onPick={pickDesign} />
                 </>
               )}
 
               {step === "backdrop" && (
                 <>
-                  <p className="text-2xl font-black">בחרו רקע קרקסי 🎪</p>
+                  <p className="text-2xl font-black">{t("q_backdrop_title")}</p>
                   <div className="grid grid-cols-2 gap-3">
                     {backdrops.map((b) => (
                       <BackdropThumb key={b.id} b={b} logo={config.logo_text} selected={b.id === chosenBackdrop} onPick={() => setBackdrop(b.id)} />
                     ))}
                   </div>
                   <button onClick={() => join(chosenLayout, chosenBackdrop)} disabled={busy || !chosenBackdrop} className="btn btn-accent min-h-16 w-full text-xl">
-                    {busy ? <Loader2 className="size-6 animate-spin" /> : "נכנסים לתור ✨"}
+                    {busy ? <Loader2 className="size-6 animate-spin" /> : t("q_join")}
                   </button>
                 </>
               )}
@@ -361,17 +363,17 @@ export default function QueuePage() {
         {/* ---------- waiting ---------- */}
         {inLine && state.status === "waiting" && (
           <div className="animate-rise w-full max-w-sm space-y-4 text-center">
-            <p className="text-lg font-bold">היי {state.name} 👋</p>
+            <p className="text-lg font-bold">{t("q_hello", { guest: state.name ?? "" })}</p>
             {(state.ahead ?? 0) === 0 ? (
-              <p className="text-[2.6rem] font-black leading-tight">אתם הבאים! 🎉</p>
+              <p className="text-[2.6rem] font-black leading-tight">{t("q_next")}</p>
             ) : (
               <div role="status" className="glass mx-auto flex size-40 flex-col items-center justify-center rounded-full">
-                <span className="text-sm font-bold" style={{ color: "var(--ink)" }}>לפניכם</span>
+                <span className="text-sm font-bold" style={{ color: "var(--ink)" }}>{t("q_ahead")}</span>
                 <span key={state.ahead} className="animate-pop text-[4.6rem] font-black leading-none tabular-nums">{state.ahead}</span>
                 <span className="text-sm font-bold" style={{ color: "var(--ink)" }}>{state.ahead === 1 ? "אדם אחד" : "אנשים"}</span>
               </div>
             )}
-            {state.current_name && <p style={{ color: "var(--ink)" }}>עכשיו בזירה: <b>{state.current_name}</b></p>}
+            {state.current_name && <p style={{ color: "var(--ink)" }}>{t("q_now")} <b>{state.current_name}</b></p>}
 
             {/* what I chose (changeable) */}
             <div className="glass space-y-2 rounded-3xl p-3 text-right">
@@ -397,9 +399,9 @@ export default function QueuePage() {
 
             {/* blessing while waiting */}
             <div className="glass space-y-2 rounded-3xl p-3 text-right">
-              <p className="flex items-center gap-1.5 text-sm font-bold" style={{ color: "var(--ink)" }}><PenLine className="size-4" /> כתבו ברכה ל{config.celebrant_name} בינתיים</p>
+              <p className="flex items-center gap-1.5 text-sm font-bold" style={{ color: "var(--ink)" }}><PenLine className="size-4" /> {t("q_blessing_title")}</p>
               <textarea aria-label={`ברכה ל${config.celebrant_name}`} value={blessingValue} onChange={(e) => { setMsg(e.target.value.slice(0, 280)); setMsgSaved(false); }} rows={2}
-                placeholder={myLayout === "polaroid" ? "היא תיכתב על הפולארויד ✍️" : "היא תופיע ליד התמונה באלבום 💌"}
+                placeholder={myLayout === "polaroid" ? t("q_blessing_ph_polaroid") : t("q_blessing_ph")}
                 className="w-full resize-none rounded-2xl border-2 bg-white p-3 text-lg leading-snug text-slate-800 outline-none"
                 style={{ borderColor: "var(--accent)", fontFamily: `"${config.blessing_font}", cursive` }} />
               <div className="flex items-center justify-between">
@@ -409,7 +411,7 @@ export default function QueuePage() {
             </div>
 
             <button onClick={leave} disabled={busy} className="mx-auto flex min-h-11 items-center gap-1.5 px-4 text-sm font-semibold opacity-85">
-              <LogOut className="size-4" /> יציאה מהתור
+              <LogOut className="size-4" /> {t("q_leave")}
             </button>
           </div>
         )}
@@ -418,13 +420,13 @@ export default function QueuePage() {
         {inLine && state.status === "active" && (
           <div className="animate-reveal flex w-full max-w-sm flex-1 flex-col items-center justify-center gap-5 text-center">
             <div>
-              <p className="text-[2.4rem] font-black leading-tight">התור שלכם! 🎉</p>
-              <p className="text-lg" style={{ color: "var(--ink)" }}>עמדו מול המצלמה ולחצו כשאתם מוכנים</p>
+              <p className="text-[2.4rem] font-black leading-tight">{t("q_turn_title")}</p>
+              <p className="text-lg" style={{ color: "var(--ink)" }}>{t("q_turn_sub")}</p>
             </div>
             <div className="relative my-2">
               <span aria-hidden className="animate-ring absolute inset-0 rounded-full" style={{ boxShadow: "0 0 0 8px var(--accent)" }} />
               <span aria-hidden className="animate-ring absolute inset-0 rounded-full [animation-delay:1.3s]" style={{ boxShadow: "0 0 0 8px var(--accent)" }} />
-              <button onClick={shoot} disabled={busy} aria-label="צלמו"
+              <button onClick={shoot} disabled={busy} aria-label={t("q_shutter")}
                 className="animate-breathe relative flex size-[min(78vw,19rem)] flex-col items-center justify-center gap-2 rounded-full text-white transition active:scale-95 disabled:opacity-70"
                 style={{
                   background: "radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--accent) 70%, #fff), var(--accent) 45%, var(--accent-deep))",
@@ -432,7 +434,7 @@ export default function QueuePage() {
                   textShadow: "0 2px 6px rgb(0 0 0 / .25)",
                 }}>
                 {busy ? <Loader2 className="size-20 animate-spin" /> : <Camera className="size-24" strokeWidth={2} />}
-                <span className="text-[2.8rem] font-black leading-none">צלמו!</span>
+                <span className="text-[2.8rem] font-black leading-none">{t("q_shutter")}</span>
               </button>
             </div>
             <p className="text-sm font-semibold" style={{ color: "var(--ink)" }}>
@@ -440,7 +442,7 @@ export default function QueuePage() {
             </p>
             {secondsLeft !== null && (
               <p className="glass rounded-full px-4 py-1.5 text-sm font-bold tabular-nums" style={{ color: "var(--ink)" }}>
-                התור שמור לכם עוד {secondsLeft} שניות
+                {t("q_turn_left", { seconds: secondsLeft })}
               </p>
             )}
             {err && <p role="alert" className="glass rounded-2xl px-4 py-2 text-sm font-bold text-rose-700">{err}</p>}
@@ -458,7 +460,7 @@ export default function QueuePage() {
                   </p>
                 )}
                 <p key={`${booth?.shot}-${booth?.prompt}`} className="animate-bounce-in text-[2.6rem] font-black leading-[1.15]">
-                  {booth?.prompt ?? "מתכוננים…"}
+                  {booth?.prompt ?? t("q_get_ready")}
                 </p>
                 <div className="glass flex size-44 items-center justify-center rounded-full">
                   {booth?.count ? (
@@ -466,18 +468,18 @@ export default function QueuePage() {
                       {booth.count}
                     </span>
                   ) : (
-                    <span className="text-2xl font-black" style={{ color: "var(--text)" }}>היכונו…</span>
+                    <span className="text-2xl font-black" style={{ color: "var(--text)" }}>{t("q_get_ready")}</span>
                   )}
                 </div>
-                <p className="text-lg font-bold" style={{ color: "var(--ink)" }}>הסתכלו על המצלמה! 👀</p>
+                <p className="text-lg font-bold" style={{ color: "var(--ink)" }}>{t("q_look")}</p>
               </>
             ) : (
               <>
                 <div className="glass flex size-40 items-center justify-center rounded-full">
                   <Loader2 className="size-14 animate-spin" style={{ color: "var(--text)" }} />
                 </div>
-                <p className="text-[2rem] font-black leading-tight">{booth?.phase === "processing" || state.status === "done" ? "מכינים את התמונה…" : "מתחילים! 🎪"}</p>
-                <p className="text-base font-semibold" style={{ color: "var(--ink)" }}>התמונה תיפתח כאן לבד ✨</p>
+                <p className="text-[2rem] font-black leading-tight">{booth?.phase === "processing" || state.status === "done" ? t("q_processing") : t("q_starting")}</p>
+                <p className="text-base font-semibold" style={{ color: "var(--ink)" }}>{t("q_opens_here")}</p>
               </>
             )}
           </div>
@@ -485,12 +487,12 @@ export default function QueuePage() {
       </div>
 
       <footer className="text-center">
-        <Link href="/album" className="inline-flex min-h-11 items-center px-4 text-sm font-semibold underline-offset-4 hover:underline" style={{ color: "var(--ink)" }}>לאלבום של האירוע 📸</Link>
+        <Link href="/album" className="inline-flex min-h-11 items-center px-4 text-sm font-semibold underline-offset-4 hover:underline" style={{ color: "var(--ink)" }}>{t("q_album_link")}</Link>
       </footer>
 
       {/* ---------- the whole line (bottom sheet) ---------- */}
       {showLine && (
-        <div role="dialog" aria-modal="true" aria-label="מי בתור" className="fixed inset-0 z-40 flex items-end bg-black/40" onClick={() => setShowLine(false)}>
+        <div role="dialog" aria-modal="true" aria-label={t("q_line_btn")} className="fixed inset-0 z-40 flex items-end bg-black/40" onClick={() => setShowLine(false)}>
           <div className="animate-rise max-h-[75dvh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-slate-800" onClick={(e) => e.stopPropagation()}>
             <div className="mb-3 flex items-center justify-between">
               <p className="text-xl font-black">התור לעמדה ({line.length})</p>

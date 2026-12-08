@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { BookOpen, Check, Download, Loader2, PenLine, Share2 } from "lucide-react";
 import CompositionCanvas from "@/components/CompositionCanvas";
 import { displayImage, PhotoSession, resolveLayout, SESSION_COLUMNS, siteUrl } from "@/lib/config";
+import { makeT } from "@/lib/texts";
 import { useBoothConfig, useThemeVars } from "@/lib/hooks";
 import { supabase } from "@/lib/supabase";
 import { saveToGallery, shareWhatsApp } from "@/lib/download";
@@ -17,6 +18,7 @@ export default function GuestPage() {
   const { id } = useParams<{ id: string }>();
   const { config } = useBoothConfig();
   useThemeVars(config);
+  const t = makeT(config);
   const [s, setS] = useState<PhotoSession | null>(null);
   const [missing, setMissing] = useState(false);
   const [view, setView] = useState<View>("final");
@@ -122,7 +124,7 @@ export default function GuestPage() {
           <p className="text-sm font-bold" style={{ color: "var(--ink)", opacity: .75 }}>
             {config.event_title}{config.event_subtitle ? ` · ${config.event_subtitle}` : ""}
           </p>
-          <h1 className="text-[1.75rem] font-black leading-tight" style={{ color: "var(--page-text, var(--text))" }}>התמונה שלכם מוכנה ✨</h1>
+          <h1 className="text-[1.75rem] font-black leading-tight" style={{ color: "var(--page-text, var(--text))" }}>{t("p_title")}</h1>
         </header>
 
         {!editing && (hasGif || hasRaw) && (
@@ -157,11 +159,11 @@ export default function GuestPage() {
         {!editing && view !== "raw" && (
           <div className="grid grid-cols-[1.35fr_1fr] gap-3">
             <button onClick={() => run("dl", () => saveToGallery(current, `${config.event_title.slice(0, 20)}-${s.id}.${ext}`))} className="btn btn-accent min-h-16 whitespace-nowrap px-3 text-lg">
-              {busy === "dl" ? <Loader2 className="size-6 animate-spin" /> : <Download className="size-6" />} שמירה בגלריה
+              {busy === "dl" ? <Loader2 className="size-6 animate-spin" /> : <Download className="size-6" />} {t("p_save")}
             </button>
             <button onClick={() => run("share", () => shareWhatsApp({ url: pageUrl, imageUrl: current, text: config.event_title, filename: `photo-${s.id}.${ext}` }))}
               className="btn min-h-16 whitespace-nowrap px-3 text-lg text-white" style={{ background: "linear-gradient(180deg,#2fe07a,#1fae55)", boxShadow: "0 10px 24px -10px #1fae55", textShadow: "0 1px 2px rgb(0 0 0 / .2)" }}>
-              {busy === "share" ? <Loader2 className="size-6 animate-spin" /> : <Share2 className="size-6" />} שיתוף
+              {busy === "share" ? <Loader2 className="size-6 animate-spin" /> : <Share2 className="size-6" />} {t("p_share")}
             </button>
           </div>
         )}
@@ -199,7 +201,7 @@ export default function GuestPage() {
               </figure>
             ) : !s.guest_message && (
               <div className="text-center">
-                <p className="text-lg font-black" style={{ color: "var(--ink)" }}>💌 השאירו ברכה לחוגגת</p>
+                <p className="text-lg font-black" style={{ color: "var(--ink)" }}>{t("p_blessing_card")}</p>
                 <p className="text-sm" style={{ color: "var(--ink)", opacity: .75 }}>{polaroid ? "היא תיכתב בכתב יד על הפולארויד ותופיע בספר האלבום" : "היא תופיע לצד התמונה בספר האלבום"}</p>
               </div>
             )}
@@ -211,9 +213,9 @@ export default function GuestPage() {
         )}
 
         <Link href="/album" className="btn btn-ghost min-h-14 text-lg">
-          <BookOpen className="size-5" /> לכל האלבום 📸
+          <BookOpen className="size-5" /> {t("p_album")}
         </Link>
-        <Link href="/queue" className="btn btn-ghost min-h-14 text-lg">📸 להצטלם שוב</Link>
+        <Link href="/queue" className="btn btn-ghost min-h-14 text-lg">{t("p_again")}</Link>
       </div>
     </main>
   );

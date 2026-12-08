@@ -5,6 +5,7 @@ import type { RealtimeChannel } from "@supabase/supabase-js";
 import { AlertTriangle, ArrowLeft, Camera, Check, GalleryVertical, Hand, Image as ImageIcon, LayoutGrid, Loader2, LucideIcon, Maximize, QrCode, RefreshCw, Send, Smile, SquareUser } from "lucide-react";
 import { BoothConfig, isLayout, LayoutMode, layoutLabel, newSessionId, pickPrompts, pickTemplate, resolveLayout, shotCount, siteUrl } from "@/lib/config";
 import Screensaver from "@/components/circus/Screensaver";
+import { makeT, T } from "@/lib/texts";
 import { ChromaKeyer } from "@/lib/chroma";
 import { backdropImage, findBackdrop } from "@/lib/backdrops";
 import CompositionCanvas from "@/components/CompositionCanvas";
@@ -214,7 +215,9 @@ export default function BoothPage() {
         // camera permission first, then fullscreen. Safari may refuse fullscreen once the permission
         // prompt has used up the tap; then the corner "מסך מלא" button finishes it with one more tap.
         try {
-          const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
+          // fullscreen the booth element itself (not <html>): the browser then sizes it to the whole
+          // screen, which avoids iPad Safari's stale-viewport strip at the bottom
+          const el = (mainRef.current ?? document.documentElement) as HTMLElement & { webkitRequestFullscreen?: () => void };
           if (el.requestFullscreen) el.requestFullscreen().catch(() => {}); else el.webkitRequestFullscreen?.();
         } catch { /* optional */ }
       }
@@ -464,6 +467,7 @@ export default function BoothPage() {
 
   // ---------- trigger: the camera queue (a guest pressed "shoot" on their phone) ----------
   const queueOn = !!config?.queue_enabled;
+  const t = makeT(config);
   const [queueActive, setQueueActive] = useState<QueueRow | null>(null);
   const [queueWaiting, setQueueWaiting] = useState(0);
   const [clock, setClock] = useState(0);
@@ -609,7 +613,7 @@ export default function BoothPage() {
   const chroma = config.chroma_enabled;
 
   return (
-    <main ref={mainRef} className="event-theme event-glow fixed inset-x-0 top-0 h-dvh select-none overflow-hidden" style={{ touchAction: "manipulation" }}>
+    <main ref={mainRef} id="booth-root" className="event-theme event-glow fixed inset-x-0 top-0 h-dvh select-none overflow-hidden" style={{ touchAction: "manipulation" }}>
       {/* live mirrored preview */}
       <video ref={videoRef} playsInline muted autoPlay
         className={`absolute inset-0 size-full object-cover transition-opacity duration-500 ${showCamera && !chroma ? "opacity-100" : "opacity-0"}`}
@@ -633,7 +637,7 @@ export default function BoothPage() {
       {attract && (
         <Screensaver style={config.screensaver_style} tagline={config.screensaver_tagline}
           logo={config.logo_text} name={config.celebrant_name} compact={!queueOn}
-          hint={queueOn ? "📸 רוצים להצטלם? סרקו את הקוד שבשלט" : "📸 גשו להצטלם!"} />
+          hint={queueOn ? t("b_hint_queue") : t("b_hint_noqueue")} greeting={t("ss_greeting")} />
       )}
 
       {/* top title (hidden while shooting — the tablet stays minimal — and on the attract loop, which shows the name) */}
@@ -671,7 +675,7 @@ export default function BoothPage() {
           {camError && <CamError msg={camError} onRetry={() => { setCamError(null); startCamera(); }} />}
           {queueOn ? (
             // queue mode: the guest's phone is the button, so the tablet only shows whose turn it is / the join QR
-            queueActive ? <QueueCard active={queueActive} waiting={queueWaiting} secondsLeft={turnLeft} total={config.queue_turn_seconds} /> : null
+            queueActive ? <QueueCard t={t} active={queueActive} waiting={queueWaiting} secondsLeft={turnLeft} total={config.queue_turn_seconds} /> : null
           ) : layouts.length > 1 ? (
             <>
               <p className="glass animate-pop rounded-full px-8 py-2.5 text-[clamp(1.5rem,3.3vw,2.4rem)] font-black" style={{ color: "var(--ink)" }}>
@@ -748,7 +752,7 @@ export default function BoothPage() {
             style={{ color: "#fff4e0", fontFamily: '"Suez One", "Secular One", sans-serif', textShadow: "0 6px 0 #4a0a14, 0 18px 40px rgba(0,0,0,.5)" }}>
             {prompt}
           </p>
-          <p className="text-[clamp(1.2rem,2.4vw,1.8rem)] font-bold" style={{ color: "#f6d06a" }}>מתכוננים… 🎪</p>
+          <p className="text-[clamp(1.2rem,2.4vw,1.8rem)] font-bold" style={{ color: "#f6d06a" }}>{t("b_preparing")}</p>
         </div>
       )}
 
@@ -792,7 +796,7 @@ export default function BoothPage() {
           </div>
           <div className="glass flex items-center gap-4 rounded-full px-8 py-4">
             <Loader2 className="size-10 animate-spin" style={{ color: "var(--accent)" }} />
-            <p className="text-[clamp(1.6rem,3.6vw,2.8rem)] font-black" style={{ color: "var(--ink)" }}>מכינים את התמונה שלכם… ✨</p>
+            <p className="text-[clamp(1.6rem,3.6vw,2.8rem)] font-black" style={{ color: "var(--ink)" }}>{t("b_processing")}</p>
           </div>
         </div>
       )}
@@ -835,13 +839,13 @@ function Sparkles() {
 }
 
 /** Queue mode, a guest holds the turn: their name, a big 60-second ring, and "press the button on your phone". */
-function QueueCard({ active, waiting, secondsLeft, total }: { active: QueueRow | null; waiting: number; secondsLeft: number | null; total: number }) {
+function QueueCard({ t, active, waiting, secondsLeft, total }: { t: T; active: QueueRow | null; waiting: number; secondsLeft: number | null; total: number }) {
   const who = active?.name?.trim() || "האורחים הבאים";
   const frac = secondsLeft !== null && total > 0 ? Math.max(0, Math.min(1, secondsLeft / total)) : 1;
   return (
     <div className="flex flex-col items-center gap-[2vh]">
       {active?.status === "shooting" ? (
-        <p className="glass animate-pop rounded-full px-10 py-4 text-[clamp(2rem,4.6vw,3.4rem)] font-black" style={{ color: "var(--text)" }}>מתחילים! 📸</p>
+        <p className="glass animate-pop rounded-full px-10 py-4 text-[clamp(2rem,4.6vw,3.4rem)] font-black" style={{ color: "var(--text)" }}>{t("b_starting")}</p>
       ) : (
         <div className="glass animate-pop flex items-center gap-[clamp(1rem,3vw,2.25rem)] rounded-[2.25rem] py-[clamp(.8rem,2vh,1.3rem)] pe-[clamp(1.5rem,4vw,3rem)] ps-[clamp(.8rem,2vw,1.4rem)]">
           {/* 60-second ring */}
@@ -855,9 +859,9 @@ function QueueCard({ active, waiting, secondsLeft, total }: { active: QueueRow |
             <span className="text-[clamp(2.2rem,5.5vh,3.4rem)] font-black tabular-nums" style={{ color: "var(--text)" }}>{secondsLeft ?? total}</span>
           </div>
           <div className="text-start">
-            <p className="text-[clamp(1.05rem,2vw,1.4rem)] font-bold" style={{ color: "var(--ink)" }}>עכשיו בזירה 🎪</p>
+            <p className="text-[clamp(1.05rem,2vw,1.4rem)] font-bold" style={{ color: "var(--ink)" }}>{t("b_on_stage")}</p>
             <p className="text-[clamp(2.2rem,5.4vw,4rem)] font-black leading-none" style={{ color: "var(--text)" }}>{who}</p>
-            <p className="mt-1.5 text-[clamp(1.3rem,2.7vw,2rem)] font-bold" style={{ color: "var(--ink)" }}>לחצו &quot;צלמו!&quot; בטלפון כשאתם מוכנים 📲</p>
+            <p className="mt-1.5 text-[clamp(1.3rem,2.7vw,2rem)] font-bold" style={{ color: "var(--ink)" }}>{t("b_press_phone")}</p>
           </div>
         </div>
       )}
@@ -918,6 +922,7 @@ function CamError({ msg, onRetry }: { msg: string; onRetry: () => void }) {
 function DoneScreen({ config, result, onReset, onRetryUpload, minimal = false }: {
   config: BoothConfig; result: Result; onReset: () => void; onRetryUpload: () => void; minimal?: boolean;
 }) {
+  const t = makeT(config);
   const seconds = config.auto_reset_seconds;
   const [left, setLeft] = useState(seconds);
   const [msg, setMsg] = useState("");
@@ -971,7 +976,7 @@ function DoneScreen({ config, result, onReset, onRetryUpload, minimal = false }:
       <div className="flex flex-col items-center gap-4 text-center">
         <div className="animate-rise">
           <p className="text-[clamp(1rem,1.7vw,1.25rem)] font-bold" style={{ color: "var(--ink)", opacity: .8 }}>{config.event_title}</p>
-          <h2 className="text-[clamp(2rem,4vw,3.1rem)] font-black leading-tight" style={{ color: "var(--page-text, var(--text))" }}>התמונה מוכנה! 🎉</h2>
+          <h2 className="text-[clamp(2rem,4vw,3.1rem)] font-black leading-tight" style={{ color: "var(--page-text, var(--text))" }}>{t("b_ready")}</h2>
         </div>
 
         <div className="animate-pop relative flex size-[264px] items-center justify-center rounded-[1.75rem] bg-white p-4"
@@ -993,10 +998,10 @@ function DoneScreen({ config, result, onReset, onRetryUpload, minimal = false }:
           )}
         </div>
         <p className="flex items-center gap-2 text-[clamp(1.4rem,2.5vw,1.9rem)] font-black" style={{ color: "var(--ink)" }}>
-          {!ready ? "עוד שנייה…" : minimal ? "התמונה כבר בטלפון שלכם! 📲" : "סרקו וקחו את התמונה 📲"}
+          {!ready ? "עוד שנייה…" : minimal ? t("b_in_phone") : t("b_scan_take")}
         </p>
         {ready && minimal && (
-          <p className="-mt-2 text-[clamp(1.05rem,1.9vw,1.4rem)] font-semibold" style={{ color: "var(--ink)" }}>רוצים גם? סרקו את הקוד</p>
+          <p className="-mt-2 text-[clamp(1.05rem,1.9vw,1.4rem)] font-semibold" style={{ color: "var(--ink)" }}>{t("b_scan_too")}</p>
         )}
 
         {minimal ? null : sent ? (
@@ -1052,7 +1057,7 @@ function FullscreenButton() {
   }, []);
   if (!show) return null;
   return (
-    <button onClick={() => document.documentElement.requestFullscreen().catch(() => {})}
+    <button onClick={() => (document.getElementById("booth-root") ?? document.documentElement).requestFullscreen().catch(() => {})}
       className="absolute left-3 top-3 z-30 rounded-full bg-black/20 p-2 text-white opacity-40 hover:opacity-90" title="מסך מלא" aria-label="מסך מלא">
       <Maximize className="size-5" />
     </button>

@@ -767,3 +767,11 @@ alter table public.booth_config add column if not exists screensaver_tagline tex
 alter table public.booth_config drop constraint if exists booth_config_screensaver_check;
 alter table public.booth_config add constraint booth_config_screensaver_check check (
   screensaver_style in ('circus','balloons','night','slideshow','minimal') and char_length(screensaver_tagline) <= 80);
+
+-- ---------------------------------------------------------------------
+-- 12. Editable guest-facing texts (overrides only; web/lib/texts.ts holds the defaults)
+-- ---------------------------------------------------------------------
+alter table public.booth_config add column if not exists texts jsonb not null default '{}'::jsonb;
+alter table public.booth_config drop constraint if exists booth_config_texts_check;
+alter table public.booth_config add constraint booth_config_texts_check check (
+  jsonb_typeof(texts) = 'object' and pg_column_size(texts) < 32768);
