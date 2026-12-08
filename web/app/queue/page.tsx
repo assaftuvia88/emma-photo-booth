@@ -287,9 +287,9 @@ export default function QueuePage() {
   const blessingValue = msg ?? state?.pending_message ?? "";
   // blessing while waiting (and on the turn screen: with an empty line you skip the waiting screen)
   const blessingBox = config && (
-            <div className="glass space-y-2 rounded-3xl p-3 text-right">
+            <div className="on-banner space-y-2 rounded-3xl p-3 text-right" style={{ background: "var(--banner)", border: "1px solid color-mix(in srgb, var(--accent) 35%, transparent)" }}>
               <p className="flex items-center gap-1.5 text-sm font-bold" style={{ color: "var(--ink)" }}><PenLine className="size-4" /> {t("q_blessing_title")}</p>
-              <textarea aria-label={`ברכה ל${config.celebrant_name}`} value={blessingValue} onChange={(e) => { setMsg(e.target.value.slice(0, 280)); setMsgSaved(false); }} rows={2}
+              <textarea lang="he" dir="rtl" inputMode="text" aria-label={`ברכה ל${config.celebrant_name}`} value={blessingValue} onChange={(e) => { setMsg(e.target.value.slice(0, 280)); setMsgSaved(false); }} rows={2}
                 placeholder={myLayout === "polaroid" ? t("q_blessing_ph_polaroid") : t("q_blessing_ph")}
                 className="w-full resize-none rounded-2xl border-2 bg-white p-3 text-lg leading-snug text-slate-800 outline-none"
                 style={{ borderColor: "var(--accent)", fontFamily: `"${config.blessing_font}", cursive` }} />
@@ -325,7 +325,7 @@ export default function QueuePage() {
               <Link href="/album" className="btn btn-ghost mt-5 w-full">לאלבום 📸</Link>
             </div>
           ) : (
-            <div className="glass animate-rise w-full max-w-sm space-y-4 rounded-3xl p-5 text-center">
+            <div className="on-banner animate-rise w-full max-w-sm space-y-4 rounded-3xl p-5 text-center" style={{ background: "var(--banner)", border: "1px solid color-mix(in srgb, var(--accent) 35%, transparent)", boxShadow: "0 18px 50px -18px rgb(0 0 0 / .45)" }}>
               {state?.status === "skipped" && step === "name" && (
                 <p className="rounded-2xl bg-amber-50 px-4 py-3 font-semibold text-amber-800">{t("q_skipped")}</p>
               )}
@@ -393,7 +393,7 @@ export default function QueuePage() {
             {state.current_name && <p style={{ color: "var(--ink)" }}>{t("q_now")} <b>{state.current_name}</b></p>}
 
             {/* what I chose (changeable) */}
-            <div className="glass space-y-2 rounded-3xl p-3 text-right">
+            <div className="on-banner space-y-2 rounded-3xl p-3 text-right" style={{ background: "var(--banner)", border: "1px solid color-mix(in srgb, var(--accent) 35%, transparent)" }}>
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-bold" style={{ color: "var(--ink)" }}>סוג תמונה: <b>{myLayout ? layoutLabel(myLayout) : "—"}</b></span>
                 {layouts.length > 1 && <button onClick={() => setEditing(editing === "design" ? null : "design")} aria-expanded={editing === "design"} className="-my-2 min-h-11 px-2 text-sm font-bold underline">שינוי</button>}
