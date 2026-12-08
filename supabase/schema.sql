@@ -508,8 +508,8 @@ create or replace function public.queue_clean_text(p text, p_max int, p_multilin
 returns text language sql immutable parallel safe set search_path = '' as $$
   select left(btrim(regexp_replace(
            regexp_replace(coalesce(p, ''),
-             case when p_multiline then '[\x01-\x09\x0B-\x1F\x7F‎‏‪-‮⁦-⁩]'
-                  else '[\x01-\x1F\x7F‎‏‪-‮⁦-⁩]' end, '', 'g'),
+             case when p_multiline then '[\x01-\x09\x0B-\x1F\x7F\u200E\u200F\u202A-\u202E\u2066-\u2069]'
+                  else '[\x01-\x1F\x7F\u200E\u200F\u202A-\u202E\u2066-\u2069]' end, '', 'g'),
            '\n{3,}', E'\n\n', 'g'), E' \n\t'), p_max)
 $$;
 
