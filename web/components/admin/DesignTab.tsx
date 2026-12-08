@@ -4,7 +4,7 @@ import { Check, ExternalLink, KeyRound, Loader2, Pencil, RotateCcw, Save, Upload
 import CompositionCanvas from "@/components/CompositionCanvas";
 import {
   ASPECT_OPTIONS, BLESSING_FONTS, BoothConfig, DIMENSIONS, FONT_OPTIONS, FRAME_OPTIONS, isTemplateKey, LAYOUT_OPTIONS,
-  LayoutMode, layoutLabel, normalizeConfig, pickTemplate, PRESETS, presetFor, resolveLayout, shotCount,
+  LayoutMode, layoutLabel, normalizeConfig, pickTemplate, PRESETS, presetFor, resolveLayout, SCREENSAVER_OPTIONS, shotCount,
 } from "@/lib/config";
 import { Chips, ColorInput, Field, input, Section, Slider, Toggle } from "./ui";
 import QueuePanel from "./QueuePanel";
@@ -267,6 +267,22 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
         <div className="rounded-2xl bg-slate-700 px-4 py-2.5 text-sm font-bold text-white shadow-sm">
           🌐 מכאן והלאה: הגדרות משותפות לכל העיצובים
         </div>
+
+        <Section title="🌟 שומר מסך (כשאף אחד לא מצטלם)">
+          <div className="grid gap-2 sm:grid-cols-2">
+            {SCREENSAVER_OPTIONS.map((o) => (
+              <button key={o.value} type="button" onClick={() => set("screensaver_style", o.value)} aria-pressed={draft.screensaver_style === o.value}
+                className={`rounded-xl p-3 text-right ring-1 transition ${draft.screensaver_style === o.value ? "bg-violet-50 ring-2 ring-violet-500" : "bg-white ring-slate-200"}`}>
+                <span className="block font-bold">{o.label}</span>
+                <span className="block text-xs text-slate-500">{o.hint}</span>
+              </button>
+            ))}
+          </div>
+          <Field label="שורה מתחת ללוגו (אפשר להשאיר ריק)">
+            <input className={input} value={draft.screensaver_tagline} maxLength={80} placeholder="✦ ברוכים הבאים לקרקס ✦"
+              onChange={(e) => set("screensaver_tagline", e.target.value)} />
+          </Field>
+        </Section>
 
         <Section title="✍️ טקסטים והנחיות">
           <Field label="כותרת האירוע">

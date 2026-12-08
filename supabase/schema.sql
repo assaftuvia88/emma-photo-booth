@@ -758,3 +758,12 @@ create policy "admin uploads design images" on storage.objects
   for insert to anon, authenticated
   with check (bucket_id = 'booth-media'
               and name ~ '^(overlays/frame-[0-9]{10,16}\.png|covers/cover-[0-9]{10,16}\.(png|jpg)|backdrops/backdrop-[0-9]{10,16}\.(png|jpg))$');
+
+-- ---------------------------------------------------------------------
+-- 11. Screensaver choice (tablet idle screen) + the line under its logo
+-- ---------------------------------------------------------------------
+alter table public.booth_config add column if not exists screensaver_style   text not null default 'circus';
+alter table public.booth_config add column if not exists screensaver_tagline text not null default '✦ ברוכים הבאים לקרקס ✦';
+alter table public.booth_config drop constraint if exists booth_config_screensaver_check;
+alter table public.booth_config add constraint booth_config_screensaver_check check (
+  screensaver_style in ('circus','balloons','night','slideshow','minimal') and char_length(screensaver_tagline) <= 80);

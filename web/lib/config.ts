@@ -25,6 +25,9 @@ export interface BoothConfig {
   celebrant_name: string;
   /** brand mark shown on the screensaver, phone and poster (e.g. "Emma's Circus") */
   logo_text: string;
+  /** tablet idle screen look, and the line under the logo on it */
+  screensaver_style: ScreensaverStyle;
+  screensaver_tagline: string;
   /** green screen: replace the key colour with the guest's chosen backdrop */
   chroma_enabled: boolean;
   chroma_key_color: string;
@@ -104,6 +107,15 @@ export interface PhotoSession {
   created_at: string;
 }
 
+export type ScreensaverStyle = "circus" | "balloons" | "night" | "slideshow" | "minimal";
+export const SCREENSAVER_OPTIONS: { value: ScreensaverStyle; label: string; hint: string }[] = [
+  { value: "circus", label: "🎪 קרקס", hint: "אוהל מסתובב, זרקורים ונורות" },
+  { value: "balloons", label: "🎈 בלונים", hint: "בלונים עולים וקונפטי בצבעי פסטל" },
+  { value: "night", label: "⭐ לילה זוהר", hint: "שמיים עם כוכבים מנצנצים וירח" },
+  { value: "slideshow", label: "🖼️ מצגת תמונות", hint: "התמונות האחרונות מהמסיבה מתחלפות (קרקס עד שיש תמונות)" },
+  { value: "minimal", label: "✨ פשוט ונקי", hint: "לוגו ושם על צבעי האירוע" },
+];
+
 export const SESSION_COLUMNS =
   "id,final_image_url,gif_url,raw_photo_urls,guest_message,layout_mode,template,blessing_image_url,created_at";
 
@@ -168,6 +180,8 @@ export const DEFAULT_CONFIG: BoothConfig = {
   prompts: DEFAULT_PROMPTS,
   celebrant_name: "אמה",
   logo_text: "Emma's Circus",
+  screensaver_style: "circus",
+  screensaver_tagline: "✦ ברוכים הבאים לקרקס ✦",
   chroma_enabled: false,
   chroma_key_color: "#00B140",
   chroma_similarity: 0.3,
@@ -321,6 +335,8 @@ export function normalizeConfig(raw: Partial<BoothConfig> | null | undefined): B
   c.prompts = p.length ? p : DEFAULT_PROMPTS;
   c.celebrant_name = (typeof c.celebrant_name === "string" && c.celebrant_name.trim()) || "אמה";
   c.logo_text = (typeof c.logo_text === "string" && c.logo_text.trim()) || "Emma's Circus";
+  if (!SCREENSAVER_OPTIONS.some((o) => o.value === c.screensaver_style)) c.screensaver_style = "circus";
+  if (typeof c.screensaver_tagline !== "string") c.screensaver_tagline = "";
   const bd = Array.isArray(c.backdrops) ? c.backdrops.filter((b) => b && typeof b.id === "string" && typeof b.src === "string") : [];
   c.backdrops = bd.length ? bd : DEFAULT_BACKDROPS;
   const en = Array.isArray(c.enabled_layouts) ? c.enabled_layouts.filter(isLayout) : [];

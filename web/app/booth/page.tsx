@@ -4,7 +4,7 @@ import { QRCodeSVG } from "qrcode.react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { AlertTriangle, ArrowLeft, Camera, Check, GalleryVertical, Hand, Image as ImageIcon, LayoutGrid, Loader2, LucideIcon, Maximize, QrCode, RefreshCw, Send, Smile, SquareUser } from "lucide-react";
 import { BoothConfig, isLayout, LayoutMode, layoutLabel, newSessionId, pickPrompts, pickTemplate, resolveLayout, shotCount, siteUrl } from "@/lib/config";
-import CircusScreensaver from "@/components/circus/CircusScreensaver";
+import Screensaver from "@/components/circus/Screensaver";
 import { ChromaKeyer } from "@/lib/chroma";
 import { backdropImage, findBackdrop } from "@/lib/backdrops";
 import CompositionCanvas from "@/components/CompositionCanvas";
@@ -173,12 +173,6 @@ export default function BoothPage() {
     if (activating) return;
     setActivating(true);
     try { unlockAudio(); } catch { /* sound is optional */ }
-    // Fullscreen is optional and must never block the camera: on some iPads / in-app browsers its
-    // promise never settles. Fire it without waiting.
-    try {
-      const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
-      if (el.requestFullscreen) el.requestFullscreen().catch(() => {}); else el.webkitRequestFullscreen?.();
-    } catch { /* optional */ }
     try {
       if (!navigator.mediaDevices?.getUserMedia) {
         setCamError(window.isSecureContext
@@ -190,7 +184,15 @@ export default function BoothPage() {
       const slow = setTimeout(() => setCamError("מחכים לאישור המצלמה… אם לא הופיעה שאלה, בדקו בהגדרות הדפדפן שהמצלמה מותרת לאתר הזה ונסו שוב."), 8000);
       const ok = await startCamera();
       clearTimeout(slow);
-      if (ok) { setCamError(null); setPhase("ready"); }
+      if (ok) {
+        setCamError(null); setPhase("ready");
+        // camera permission first, then fullscreen. Safari may refuse fullscreen once the permission
+        // prompt has used up the tap; then the corner "מסך מלא" button finishes it with one more tap.
+        try {
+          const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
+          if (el.requestFullscreen) el.requestFullscreen().catch(() => {}); else el.webkitRequestFullscreen?.();
+        } catch { /* optional */ }
+      }
     } catch (e) {
       setCamError(`לא הצלחנו להפעיל: ${(e as Error).message}`);
     } finally {
@@ -582,7 +584,7 @@ export default function BoothPage() {
   const chroma = config.chroma_enabled;
 
   return (
-    <main className="event-theme event-glow relative h-dvh select-none overflow-hidden" style={{ touchAction: "manipulation" }}>
+    <main className="event-theme event-glow fixed inset-0 select-none overflow-hidden" style={{ touchAction: "manipulation" }}>
       {/* live mirrored preview */}
       <video ref={videoRef} playsInline muted autoPlay
         className={`absolute inset-0 size-full object-cover transition-opacity duration-500 ${showCamera && !chroma ? "opacity-100" : "opacity-0"}`}
@@ -604,7 +606,8 @@ export default function BoothPage() {
       )}
 
       {attract && (
-        <CircusScreensaver logo={config.logo_text} name={config.celebrant_name} compact={!queueOn}
+        <Screensaver style={config.screensaver_style} tagline={config.screensaver_tagline}
+          logo={config.logo_text} name={config.celebrant_name} compact={!queueOn}
           hint={queueOn ? "📸 רוצים להצטלם? סרקו את הקוד שבשלט" : "📸 גשו להצטלם!"} />
       )}
 

@@ -1,6 +1,6 @@
 import {
   ASPECT_OPTIONS, BLESSING_FONTS, BUILTIN_BACKDROPS, COVER_FONTS, COVER_STYLES, DEFAULT_COVER, FONT_OPTIONS, FRAME_OPTIONS,
-  isLayout, LAYOUT_OPTIONS, TEMPLATE_KEYS,
+  isLayout, LAYOUT_OPTIONS, SCREENSAVER_OPTIONS, TEMPLATE_KEYS,
 } from "@/lib/config";
 import { checkPin, errorResponse, json, rpcError, supabaseAdmin } from "@/lib/supabaseAdmin";
 
@@ -115,6 +115,8 @@ function sanitize(c: Record<string, unknown>) {
     queue_turn_seconds: int(c.queue_turn_seconds, 15, 300),
     blessing_font: oneOf(c.blessing_font, BLESSING_FONTS),
     logo_text: typeof c.logo_text === "string" && c.logo_text.trim() ? c.logo_text.trim().slice(0, 40) : undefined,
+    screensaver_style: oneOf(c.screensaver_style, SCREENSAVER_OPTIONS.map((o) => o.value)),
+    screensaver_tagline: str(c.screensaver_tagline, 80)?.trim(),
     chroma_enabled: typeof c.chroma_enabled === "boolean" ? c.chroma_enabled : undefined,
     chroma_key_color: color(c.chroma_key_color),
     chroma_similarity: unit(c.chroma_similarity),

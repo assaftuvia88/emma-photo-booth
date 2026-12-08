@@ -25,7 +25,7 @@ function Bulbs({ count, side }: { count: number; side: "top" | "bottom" | "left"
 }
 
 /** `compact`: the start button sits at the bottom (no-queue mode), so the logo block moves up. */
-export default function CircusScreensaver({ logo, name, hint, compact = false }: { logo: string; name: string; hint: string; compact?: boolean }) {
+export default function CircusScreensaver({ logo, name, hint, tagline = "✦ ברוכים הבאים לקרקס ✦", compact = false }: { logo: string; name: string; hint: string; tagline?: string; compact?: boolean }) {
   return (
     <div className="pointer-events-none absolute inset-0 z-[6] overflow-hidden" style={{ background: "#3a0711" }}>
       {/* rotating red/cream sunburst (the big top) */}
@@ -59,7 +59,7 @@ export default function CircusScreensaver({ logo, name, hint, compact = false }:
       {/* logo + welcome */}
       <div className={`absolute inset-x-0 flex flex-col items-center gap-[3vh] px-[6vw] text-center ${compact ? "top-[6vh]" : "inset-y-0 justify-center"}`}>
         <div className="animate-bob">
-          <CircusLogo text={logo} size={compact ? "min(9vw, 11vh)" : "min(13vw, 17vh)"} tagline="✦ ברוכים הבאים לקרקס ✦" />
+          <CircusLogo text={logo} size={compact ? "min(9vw, 11vh)" : "min(13vw, 17vh)"} tagline={tagline || undefined} />
         </div>
         <p className="text-[clamp(1.6rem,4.2vh,2.8rem)] font-black" style={{ color: "#fff4e0", fontFamily: '"Suez One", "Secular One", sans-serif', textShadow: "0 3px 12px rgba(0,0,0,.6)" }}>
           🎂 יום הולדת שמח {name}! 🎂
