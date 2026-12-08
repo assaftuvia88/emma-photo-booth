@@ -25,6 +25,8 @@ export interface BoothConfig {
   celebrant_name: string;
   /** brand mark shown on the screensaver, phone and poster (e.g. "Emma's Circus") */
   logo_text: string;
+  /** uploaded logo image (booth-media/logos/); replaces the text logo when set */
+  logo_image_url: string | null;
   /** tablet idle screen look, and the line under the logo on it */
   screensaver_style: ScreensaverStyle;
   screensaver_tagline: string;
@@ -182,6 +184,7 @@ export const DEFAULT_CONFIG: BoothConfig = {
   prompts: DEFAULT_PROMPTS,
   celebrant_name: "אמה",
   logo_text: "Emma's Circus",
+  logo_image_url: null,
   screensaver_style: "circus",
   screensaver_tagline: "✦ ברוכים הבאים לקרקס ✦",
   texts: {},

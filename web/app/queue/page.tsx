@@ -107,6 +107,7 @@ export default function QueuePage() {
   const [editing, setEditing] = useState<null | "design" | "backdrop">(null);
   const [msg, setMsg] = useState<string | null>(null);   // blessing draft (null = untouched → show the saved one)
   const [msgSaved, setMsgSaved] = useState(false);
+  const [showBless, setShowBless] = useState(false);
   const lastStatus = useRef<string | null>(null);
 
   // our place in line: poll + refresh instantly on any queue change over Realtime
@@ -272,6 +273,8 @@ export default function QueuePage() {
     navigator.vibrate?.(80);
     setBusy(true); setErr(null);
     try {
+      // a blessing typed but not saved yet still goes onto the photo
+      if (msg !== null) { await updateQueue(token, { message: msg }).catch(() => {}); setMsg(null); }
       await claimTurn(token);
       // tell the booth right away (it re-checks the database before starting)
       if (state?.entry_id) {
@@ -282,6 +285,20 @@ export default function QueuePage() {
   };
 
   const blessingValue = msg ?? state?.pending_message ?? "";
+  // blessing while waiting (and on the turn screen: with an empty line you skip the waiting screen)
+  const blessingBox = config && (
+            <div className="glass space-y-2 rounded-3xl p-3 text-right">
+              <p className="flex items-center gap-1.5 text-sm font-bold" style={{ color: "var(--ink)" }}><PenLine className="size-4" /> {t("q_blessing_title")}</p>
+              <textarea aria-label={`ברכה ל${config.celebrant_name}`} value={blessingValue} onChange={(e) => { setMsg(e.target.value.slice(0, 280)); setMsgSaved(false); }} rows={2}
+                placeholder={myLayout === "polaroid" ? t("q_blessing_ph_polaroid") : t("q_blessing_ph")}
+                className="w-full resize-none rounded-2xl border-2 bg-white p-3 text-lg leading-snug text-slate-800 outline-none"
+                style={{ borderColor: "var(--accent)", fontFamily: `"${config.blessing_font}", cursive` }} />
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-semibold" style={{ color: "var(--ink)" }}>{msgSaved ? "נשמר ✓" : msg !== null ? "לא נשמר עדיין" : ""}</span>
+                {msg !== null && <button onClick={saveMsg} disabled={busy} className="btn btn-accent min-h-11 px-6 text-base">שמירה</button>}
+              </div>
+            </div>
+  );
 
   return (
     <main className="event-theme event-glow relative flex min-h-dvh flex-col pb-[max(1.25rem,env(safe-area-inset-bottom))]">
@@ -294,7 +311,7 @@ export default function QueuePage() {
       )}
 
       <header className={`flex justify-center px-5 pb-1 ${inLine ? "pt-[max(4.25rem,calc(env(safe-area-inset-top)+3.5rem))]" : "pt-[max(2.75rem,env(safe-area-inset-top))]"}`}>
-        <CircusLogo text={config.logo_text} size="2.6rem" bulbs={false} />
+        <CircusLogo text={config.logo_text} image={config.logo_image_url} size="2.6rem" bulbs={false} />
       </header>
 
       <div className="flex flex-1 flex-col items-center justify-center gap-6 px-5 py-4">
@@ -397,18 +414,7 @@ export default function QueuePage() {
               )}
             </div>
 
-            {/* blessing while waiting */}
-            <div className="glass space-y-2 rounded-3xl p-3 text-right">
-              <p className="flex items-center gap-1.5 text-sm font-bold" style={{ color: "var(--ink)" }}><PenLine className="size-4" /> {t("q_blessing_title")}</p>
-              <textarea aria-label={`ברכה ל${config.celebrant_name}`} value={blessingValue} onChange={(e) => { setMsg(e.target.value.slice(0, 280)); setMsgSaved(false); }} rows={2}
-                placeholder={myLayout === "polaroid" ? t("q_blessing_ph_polaroid") : t("q_blessing_ph")}
-                className="w-full resize-none rounded-2xl border-2 bg-white p-3 text-lg leading-snug text-slate-800 outline-none"
-                style={{ borderColor: "var(--accent)", fontFamily: `"${config.blessing_font}", cursive` }} />
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-semibold" style={{ color: "var(--ink)" }}>{msgSaved ? "נשמר ✓" : msg !== null ? "לא נשמר עדיין" : ""}</span>
-                {msg !== null && <button onClick={saveMsg} disabled={busy} className="btn btn-accent min-h-11 px-6 text-base">שמירה</button>}
-              </div>
-            </div>
+            {blessingBox}
 
             <button onClick={leave} disabled={busy} className="mx-auto flex min-h-11 items-center gap-1.5 px-4 text-sm font-semibold opacity-85">
               <LogOut className="size-4" /> {t("q_leave")}
@@ -440,6 +446,11 @@ export default function QueuePage() {
             <p className="text-sm font-semibold" style={{ color: "var(--ink)" }}>
               {myLayout ? layoutLabel(myLayout) : ""}{myBackdrop ? ` · ${myBackdrop.name}` : ""}
             </p>
+            {showBless ? <div className="w-full">{blessingBox}</div> : (
+              <button onClick={() => setShowBless(true)} className="flex min-h-11 items-center gap-1.5 px-4 text-base font-bold underline" style={{ color: "var(--ink)" }}>
+                <PenLine className="size-4" /> {state.pending_message ? "עריכת הברכה" : "✍️ רוצים לכתוב ברכה קודם?"}
+              </button>
+            )}
             {secondsLeft !== null && (
               <p className="glass rounded-full px-4 py-1.5 text-sm font-bold tabular-nums" style={{ color: "var(--ink)" }}>
                 {t("q_turn_left", { seconds: secondsLeft })}

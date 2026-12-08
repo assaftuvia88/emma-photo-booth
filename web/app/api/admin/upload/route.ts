@@ -11,7 +11,7 @@ export async function POST(req: Request) {
     const file = form.get("file");
     if (!(file instanceof File)) return json({ error: "לא נבחר קובץ" }, 400);
     const kindRaw = form.get("kind");
-    const kind = kindRaw === "cover" ? "cover" : kindRaw === "backdrop" ? "backdrop" : "overlay";
+    const kind = kindRaw === "cover" ? "cover" : kindRaw === "backdrop" ? "backdrop" : kindRaw === "logo" ? "logo" : "overlay";
     if (file.size > 15 * 1024 * 1024) return json({ error: "הקובץ גדול מ-15MB" }, 400);
     const bytes = new Uint8Array(await file.arrayBuffer());
     const isPng = bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
@@ -21,7 +21,8 @@ export async function POST(req: Request) {
 
     const ext = isPng ? "png" : "jpg";
     const path = kind === "overlay" ? `overlays/frame-${Date.now()}.png`
-      : kind === "backdrop" ? `backdrops/backdrop-${Date.now()}.${ext}` : `covers/cover-${Date.now()}.${ext}`;
+      : kind === "backdrop" ? `backdrops/backdrop-${Date.now()}.${ext}`
+      : kind === "logo" ? `logos/logo-${Date.now()}.${ext}` : `covers/cover-${Date.now()}.${ext}`;
     const sb = supabaseAdmin();
     const { error } = await sb.storage.from(BUCKET).upload(path, bytes, {
       contentType: isPng ? "image/png" : "image/jpeg",

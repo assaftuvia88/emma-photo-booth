@@ -95,6 +95,23 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
     } finally { setBusy(false); setTimeout(() => setMsg(null), 4000); }
   };
 
+  const logoRef = useRef<HTMLInputElement>(null);
+  const [logoUploading, setLogoUploading] = useState(false);
+  const uploadLogo = async (f: File) => {
+    setLogoUploading(true); setMsg(null);
+    try {
+      const fd = new FormData();
+      fd.append("pin", pin); fd.append("file", f); fd.append("kind", "logo");
+      const r = await fetch("/api/admin/upload", { method: "POST", body: fd });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error);
+      set("logo_image_url", d.url);
+      setMsg({ ok: true, text: "הלוגו הועלה — לחצו שמירה כדי להחיל" });
+    } catch (e) {
+      setMsg({ ok: false, text: (e as Error).message });
+    } finally { setLogoUploading(false); if (logoRef.current) logoRef.current.value = ""; }
+  };
+
   const upload = async (f: File) => {
     setUploading(true); setMsg(null);
     try {
@@ -222,14 +239,16 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
 
         <Section title="🖼️ מסגרת">
           <Chips value={view.frame_style} onChange={(v) => set("frame_style", v)} options={FRAME_OPTIONS} />
-          {view.frame_style === "custom_png" && (
+          {(
             <div className="rounded-xl border-2 border-dashed border-violet-300 bg-violet-50/50 p-4 text-sm">
+              <p className="mb-1 font-bold text-violet-800">🖼️ מסגרת משלכם</p>
               <p className="mb-3 text-slate-600">
-                העלו PNG שקוף במידות <b dir="ltr">{W}×{H}</b>. החלקים השקופים יחשפו את התמונות.
+                העלו קובץ <b>PNG שקוף</b> במידות <b dir="ltr">{W}×{H}</b> (אפשר להכין בקנבה: מסגרת עם &quot;חור&quot; שקוף באמצע).
+                החלקים השקופים יחשפו את התמונות. ההעלאה בוחרת אוטומטית את המסגרת &quot;PNG מותאם&quot;.
               </p>
               <input ref={fileRef} type="file" accept="image/png" className="hidden" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
               <button type="button" onClick={() => fileRef.current?.click()} disabled={uploading} className="btn bg-white text-violet-700 shadow-sm">
-                {uploading ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />} העלאת מסגרת PNG
+                {uploading ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />} {view.custom_overlay_url ? "החלפת המסגרת" : "העלאת מסגרת PNG"}
               </button>
               {view.custom_overlay_url && (
                 <div className="mt-3 flex items-center gap-2">
@@ -292,6 +311,22 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
             <input className={input} dir="ltr" value={draft.logo_text} maxLength={40} placeholder="Emma's Circus"
               onChange={(e) => set("logo_text", e.target.value)} />
           </Field>
+          <div className="rounded-xl border-2 border-dashed border-violet-300 bg-violet-50/50 p-3 text-sm">
+            <p className="mb-2 text-slate-600">או העלו <b>תמונת לוגו</b> (PNG שקוף עדיף). היא תחליף את הטקסט בשומר המסך, בטלפון ובשלט.</p>
+            <div className="flex flex-wrap items-center gap-3">
+              <input ref={logoRef} type="file" accept="image/png,image/jpeg" className="hidden" onChange={(e) => e.target.files?.[0] && uploadLogo(e.target.files[0])} />
+              <button type="button" onClick={() => logoRef.current?.click()} disabled={logoUploading} className="btn bg-white text-violet-700 shadow-sm">
+                {logoUploading ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />} העלאת לוגו
+              </button>
+              {draft.logo_image_url && (
+                <>
+                  {/* eslint-disable-next-line @next/next/no-img-element -- admin preview of an uploaded logo */}
+                  <img src={draft.logo_image_url} alt="הלוגו" className="h-12 w-auto rounded bg-slate-800/80 p-1" />
+                  <button type="button" onClick={() => set("logo_image_url", null)} className="text-xs text-rose-600">הסרת הלוגו (חזרה לטקסט)</button>
+                </>
+              )}
+            </div>
+          </div>
           <Field label="שם החוגג/ת">
             <input className={input} value={draft.celebrant_name} maxLength={40} placeholder="אמה"
               onChange={(e) => set("celebrant_name", e.target.value)} />

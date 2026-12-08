@@ -2,8 +2,8 @@
  * "Emma's Circus" brand mark: gold Western/circus lettering (Rye) on a red ribbon, with marquee bulbs.
  * Pure CSS so it scales crisply anywhere (screensaver, phone header, printed sign). `size` = font size in any CSS unit.
  */
-export default function CircusLogo({ text, size = "4rem", tagline, bulbs = true }: {
-  text: string; size?: string; tagline?: string; bulbs?: boolean;
+export default function CircusLogo({ text, size = "4rem", tagline, bulbs = true, image }: {
+  text: string; size?: string; tagline?: string; bulbs?: boolean; image?: string | null;
 }) {
   const bulbCount = 13;
   return (
@@ -27,17 +27,26 @@ export default function CircusLogo({ text, size = "4rem", tagline, bulbs = true 
           })}
         </div>
       )}
+      {image ? (
+        // uploaded logo image (admin) instead of the lettering
+        // eslint-disable-next-line @next/next/no-img-element -- public Storage image, sized in em
+        <img src={image} alt={text} className="block h-[2.4em] w-auto max-w-[80vw] object-contain"
+          style={{ filter: "drop-shadow(0 0.08em 0.2em rgba(0,0,0,.35))" }} />
+      ) : (
+        <>
       {/* the word mark */}
-      <span className="relative block whitespace-nowrap px-[0.35em] leading-[1.05]"
-        style={{
-          fontFamily: 'Rye, "Secular One", serif',
-          background: "linear-gradient(180deg, #fff6cf 0%, #f6d06a 38%, #d99a22 62%, #a8650f 100%)",
-          WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent",
-          WebkitTextStroke: "0.035em #4a0a14",
-          filter: "drop-shadow(0 0.06em 0 #4a0a14) drop-shadow(0 0.18em 0.2em rgba(0,0,0,.45))",
-        }}>
-        {text}
-      </span>
+        <span className="relative block whitespace-nowrap px-[0.35em] leading-[1.05]"
+          style={{
+            fontFamily: 'Rye, "Secular One", serif',
+            background: "linear-gradient(180deg, #fff6cf 0%, #f6d06a 38%, #d99a22 62%, #a8650f 100%)",
+            WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent",
+            WebkitTextStroke: "0.035em #4a0a14",
+            filter: "drop-shadow(0 0.06em 0 #4a0a14) drop-shadow(0 0.18em 0.2em rgba(0,0,0,.45))",
+          }}>
+          {text}
+        </span>
+        </>
+      )}
       {/* ribbon */}
       {tagline && (
         <span className="relative -mt-[0.05em] inline-flex items-center">

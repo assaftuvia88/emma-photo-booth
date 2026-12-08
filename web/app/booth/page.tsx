@@ -176,7 +176,13 @@ export default function BoothPage() {
     const fit = () => {
       const el = mainRef.current;
       if (!el) return;
-      const h = Math.max(window.innerHeight, window.visualViewport?.height ?? 0, document.documentElement.clientHeight);
+      let h = Math.max(window.innerHeight, window.visualViewport?.height ?? 0, document.documentElement.clientHeight);
+      // Home Screen app / fullscreen on iPad: the screen itself is the real limit (iOS reports screen.* in portrait)
+      const standalone = window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone;
+      if (standalone || document.fullscreenElement) {
+        const landscape = window.innerWidth > window.innerHeight;
+        h = Math.max(h, landscape ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height));
+      }
       el.style.height = `${Math.round(h)}px`;
     };
     const later = () => { fit(); setTimeout(fit, 150); setTimeout(fit, 600); };
@@ -635,7 +641,7 @@ export default function BoothPage() {
       )}
 
       {attract && (
-        <Screensaver style={config.screensaver_style} tagline={config.screensaver_tagline}
+        <Screensaver style={config.screensaver_style} logoImage={config.logo_image_url} tagline={config.screensaver_tagline}
           logo={config.logo_text} name={config.celebrant_name} compact={!queueOn}
           hint={queueOn ? t("b_hint_queue") : t("b_hint_noqueue")} greeting={t("ss_greeting")} />
       )}

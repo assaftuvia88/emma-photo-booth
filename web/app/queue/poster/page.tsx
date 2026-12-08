@@ -33,7 +33,7 @@ export default function QueuePosterPage() {
         </div>
 
         <div className="relative mt-4">
-          <CircusLogo text={config?.logo_text ?? "Emma's Circus"} size="clamp(2.6rem,9vw,4.4rem)" tagline={t("poster_tagline")} bulbs={false} />
+          <CircusLogo text={config?.logo_text ?? "Emma's Circus"} image={config?.logo_image_url} size="clamp(2.6rem,9vw,4.4rem)" tagline={t("poster_tagline")} bulbs={false} />
         </div>
 
         <div className="relative space-y-4">

@@ -21,7 +21,7 @@ const PIN = /^\d{4,12}$/;
  * i.e. files uploaded through /api/admin/upload. A foreign host without CORS would taint the booth
  * canvas and make every session fail. Returns the URL, null (cleared) or undefined (rejected → field left unchanged).
  */
-function bucketUrl(folder: "overlays" | "covers" | "backdrops") {
+function bucketUrl(folder: "overlays" | "covers" | "backdrops" | "logos") {
   return (v: unknown): string | null | undefined => {
     if (v === null) return null;
     const base = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/+$/, "");
@@ -34,6 +34,7 @@ function bucketUrl(folder: "overlays" | "covers" | "backdrops") {
 const overlayUrl = bucketUrl("overlays");
 const coverUrl = bucketUrl("covers");
 const backdropUrl = bucketUrl("backdrops");
+const logoUrl = bucketUrl("logos");
 const unit = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : undefined);
 
 /** Text overrides: only known keys, strings ≤ 200 chars; empty strings are dropped (= default). */
@@ -128,6 +129,7 @@ function sanitize(c: Record<string, unknown>) {
     queue_turn_seconds: int(c.queue_turn_seconds, 15, 300),
     blessing_font: oneOf(c.blessing_font, BLESSING_FONTS),
     logo_text: typeof c.logo_text === "string" && c.logo_text.trim() ? c.logo_text.trim().slice(0, 40) : undefined,
+    logo_image_url: logoUrl(c.logo_image_url),
     screensaver_style: oneOf(c.screensaver_style, SCREENSAVER_OPTIONS.map((o) => o.value)),
     screensaver_tagline: str(c.screensaver_tagline, 80)?.trim(),
     texts: sanitizeTexts(c.texts),

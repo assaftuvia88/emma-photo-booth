@@ -37,20 +37,15 @@ export async function saveToGallery(url: string, filename: string) {
   }
 }
 
-/** WhatsApp / native share: share the image itself when possible, otherwise the link. */
-export async function shareWhatsApp(opts: { url: string; imageUrl?: string | null; text: string; filename?: string }) {
-  const { url, imageUrl, text, filename = "photo.jpg" } = opts;
-  if (imageUrl && navigator.canShare) {
-    try {
-      const file = await toFile(imageUrl, filename);
-      if (navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file], text: `${text}\n${url}` });
-        return;
-      }
-    } catch (e) { if (isAbort(e)) return; }
+/** Share: only the image file itself (no link, no text). Without file sharing, save the image instead. */
+export async function shareImage(imageUrl: string, filename = "photo.jpg") {
+  try {
+    const file = await toFile(imageUrl, filename);
+    if (navigator.canShare?.({ files: [file] })) {
+      try { await navigator.share({ files: [file] }); return; } catch (e) { if (isAbort(e)) return; }
+    }
+    anchorDownload(file, filename);
+  } catch {
+    window.open(imageUrl, "_blank");
   }
-  if (navigator.share) {
-    try { await navigator.share({ title: text, text, url }); return; } catch (e) { if (isAbort(e)) return; }
-  }
-  window.open(`https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}`, "_blank");
 }

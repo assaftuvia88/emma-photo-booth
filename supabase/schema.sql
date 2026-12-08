@@ -775,3 +775,13 @@ alter table public.booth_config add column if not exists texts jsonb not null de
 alter table public.booth_config drop constraint if exists booth_config_texts_check;
 alter table public.booth_config add constraint booth_config_texts_check check (
   jsonb_typeof(texts) = 'object' and pg_column_size(texts) < 32768);
+
+-- ---------------------------------------------------------------------
+-- 13. Uploaded event logo (replaces the text logo when set)
+-- ---------------------------------------------------------------------
+alter table public.booth_config add column if not exists logo_image_url text;
+drop policy if exists "admin uploads design images" on storage.objects;
+create policy "admin uploads design images" on storage.objects
+  for insert to anon, authenticated
+  with check (bucket_id = 'booth-media'
+              and name ~ '^(overlays/frame-[0-9]{10,16}\.png|covers/cover-[0-9]{10,16}\.(png|jpg)|backdrops/backdrop-[0-9]{10,16}\.(png|jpg)|logos/logo-[0-9]{10,16}\.(png|jpg))$');

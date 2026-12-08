@@ -4,11 +4,11 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { BookOpen, Check, Download, Loader2, PenLine, Share2 } from "lucide-react";
 import CompositionCanvas from "@/components/CompositionCanvas";
-import { displayImage, PhotoSession, resolveLayout, SESSION_COLUMNS, siteUrl } from "@/lib/config";
+import { displayImage, PhotoSession, resolveLayout, SESSION_COLUMNS } from "@/lib/config";
 import { makeT } from "@/lib/texts";
 import { useBoothConfig, useThemeVars } from "@/lib/hooks";
 import { supabase } from "@/lib/supabase";
-import { saveToGallery, shareWhatsApp } from "@/lib/download";
+import { saveToGallery, shareImage } from "@/lib/download";
 import { Img } from "@/lib/compose";
 import { loadSessionImages, MAX_BLESSING, saveBlessingText, sessionTemplate, stampPolaroidBlessing } from "@/lib/blessing";
 
@@ -88,7 +88,6 @@ export default function GuestPage() {
   const mainImage = displayImage(s)!;
   const hasGif = !!s.gif_url;
   const hasRaw = s.raw_photo_urls.length > 1;
-  const pageUrl = `${siteUrl()}/p/${s.id}`;
   const current = view === "gif" && s.gif_url ? s.gif_url : mainImage;
   const ext = view === "gif" ? "gif" : "jpg";
   const blessingFont = `"${config.blessing_font}", cursive`;
@@ -161,7 +160,7 @@ export default function GuestPage() {
             <button onClick={() => run("dl", () => saveToGallery(current, `${config.event_title.slice(0, 20)}-${s.id}.${ext}`))} className="btn btn-accent min-h-16 whitespace-nowrap px-3 text-lg">
               {busy === "dl" ? <Loader2 className="size-6 animate-spin" /> : <Download className="size-6" />} {t("p_save")}
             </button>
-            <button onClick={() => run("share", () => shareWhatsApp({ url: pageUrl, imageUrl: current, text: config.event_title, filename: `photo-${s.id}.${ext}` }))}
+            <button onClick={() => run("share", () => shareImage(current, `photo-${s.id}.${ext}`))}
               className="btn min-h-16 whitespace-nowrap px-3 text-lg text-white" style={{ background: "linear-gradient(180deg,#2fe07a,#1fae55)", boxShadow: "0 10px 24px -10px #1fae55", textShadow: "0 1px 2px rgb(0 0 0 / .2)" }}>
               {busy === "share" ? <Loader2 className="size-6 animate-spin" /> : <Share2 className="size-6" />} {t("p_share")}
             </button>
