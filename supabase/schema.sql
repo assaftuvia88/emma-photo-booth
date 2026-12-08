@@ -686,3 +686,75 @@ end $$;
 -- queue_tick: "last finished turn" and photo deletes (FK on delete set null) without full scans
 create index if not exists booth_queue_done_idx    on public.booth_queue (finished_at desc) where status = 'done';
 create index if not exists booth_queue_session_idx on public.booth_queue (session_id) where session_id is not null;
+
+-- ---------------------------------------------------------------------
+-- 10. Keyless admin: every admin action is a PIN-checked RPC, so the site needs only the public
+--     (anon) key. Trade-off accepted for a family party: admin image uploads use an open folder
+--     policy (files there are shown only after a PIN-checked config save points at them).
+-- ---------------------------------------------------------------------
+grant execute on function public.admin_check_pin(text) to anon, authenticated;
+
+create or replace function public.admin_require_pin(p_pin text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v text := public.admin_check_pin(p_pin);
+begin
+  if v = 'locked' then raise exception 'pin_locked' using errcode = 'P0001'; end if;
+  if v <> 'ok' then raise exception 'bad_pin' using errcode = 'P0001'; end if;
+end $$;
+
+-- patch = already-sanitised fields from /api/admin/config; only existing columns (not id/updated_at)
+create or replace function public.admin_update_config(p_pin text, p_patch jsonb, p_new_pin text default null)
+returns json language plpgsql security definer set search_path = '' as $$
+declare k text;
+begin
+  perform public.admin_require_pin(p_pin);
+  for k in select jsonb_object_keys(coalesce(p_patch, '{}'::jsonb)) loop
+    if k in ('id', 'updated_at') then continue; end if;
+    if not exists (select 1 from pg_attribute a where a.attrelid = 'public.booth_config'::regclass
+                    and a.attname = k and a.attnum > 0 and not a.attisdropped) then continue; end if;
+    execute format('update public.booth_config c set %1$I = (jsonb_populate_record(c, $1)).%1$I where c.id = 1', k)
+      using p_patch;
+  end loop;
+  if p_new_pin is not null then
+    if p_new_pin !~ '^\d{4,12}$' then raise exception 'bad_new_pin' using errcode = 'P0001'; end if;
+    update public.booth_secrets set admin_pin = p_new_pin where id = 1;
+  end if;
+  return (select row_to_json(c) from public.booth_config c where c.id = 1);
+end $$;
+
+create or replace function public.admin_queue_action(p_pin text, p_action text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform public.admin_require_pin(p_pin);
+  if p_action = 'skip' then
+    update public.booth_queue set status = 'skipped', finished_at = now() where status in ('active','shooting');
+  elsif p_action = 'clear' then
+    update public.booth_queue set status = 'left', finished_at = now() where status in ('waiting','active','shooting');
+  else
+    raise exception 'bad_action' using errcode = 'P0001';
+  end if;
+  perform public.queue_tick();
+end $$;
+
+-- removes the photo from the album (its files stay in Storage; harmless)
+create or replace function public.admin_delete_session(p_pin text, p_id text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform public.admin_require_pin(p_pin);
+  delete from public.photo_sessions where id = p_id;
+end $$;
+
+revoke all on function public.admin_require_pin(text) from public, anon, authenticated;
+revoke all on function public.admin_update_config(text, jsonb, text) from public;
+revoke all on function public.admin_queue_action(text, text)         from public;
+revoke all on function public.admin_delete_session(text, text)       from public;
+grant execute on function public.admin_update_config(text, jsonb, text) to anon, authenticated;
+grant execute on function public.admin_queue_action(text, text)         to anon, authenticated;
+grant execute on function public.admin_delete_session(text, text)       to anon, authenticated;
+
+-- admin image uploads (frames, album covers, green-screen backdrops) with the public key
+drop policy if exists "admin uploads design images" on storage.objects;
+create policy "admin uploads design images" on storage.objects
+  for insert to anon, authenticated
+  with check (bucket_id = 'booth-media'
+              and name ~ '^(overlays/frame-[0-9]{10,16}\.png|covers/cover-[0-9]{10,16}\.(png|jpg)|backdrops/backdrop-[0-9]{10,16}\.(png|jpg))$');

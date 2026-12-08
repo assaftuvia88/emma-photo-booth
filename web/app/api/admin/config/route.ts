@@ -2,7 +2,7 @@ import {
   ASPECT_OPTIONS, BLESSING_FONTS, BUILTIN_BACKDROPS, COVER_FONTS, COVER_STYLES, DEFAULT_COVER, FONT_OPTIONS, FRAME_OPTIONS,
   isLayout, LAYOUT_OPTIONS, TEMPLATE_KEYS,
 } from "@/lib/config";
-import { checkPin, errorResponse, json, supabaseAdmin } from "@/lib/supabaseAdmin";
+import { checkPin, errorResponse, json, rpcError, supabaseAdmin } from "@/lib/supabaseAdmin";
 
 export const dynamic = "force-dynamic";
 
@@ -160,12 +160,9 @@ export async function POST(req: Request) {
     }
 
     const patch = sanitize(body.config as Record<string, unknown>);
-    const { data, error } = await sb.from("booth_config").update(patch).eq("id", 1).select("*").single();
-    if (error) return json({ error: error.message }, 400);
-    if (newPin) {
-      const r = await sb.from("booth_secrets").update({ admin_pin: newPin }).eq("id", 1);
-      if (r.error) return json({ error: r.error.message }, 400);
-    }
+    // one PIN-checked RPC applies the patch (and the optional new PIN) atomically
+    const { data, error } = await sb.rpc("admin_update_config", { p_pin: body.pin, p_patch: patch, p_new_pin: newPin });
+    if (error) { const r = rpcError(error.message); return json({ error: r.error }, r.status); }
     return json({ ok: true, config: data });
   } catch (e) {
     return errorResponse(e);

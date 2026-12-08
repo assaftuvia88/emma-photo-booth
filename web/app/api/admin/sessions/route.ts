@@ -1,5 +1,5 @@
 import { BUCKET } from "@/lib/supabase";
-import { checkPin, errorResponse, json, supabaseAdmin } from "@/lib/supabaseAdmin";
+import { checkPin, errorResponse, hasServiceKey, json, rpcError, supabaseAdmin } from "@/lib/supabaseAdmin";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +32,8 @@ export async function DELETE(req: Request) {
     const folder = `sessions/${id}`;
     // Every blessing re-stamp adds a file, so page through the folder until it is empty.
     // Files are removed as we go, so each round lists from offset 0 again.
-    for (let round = 0; round < 50; round++) {
+    // Storage cleanup needs the optional service key; without it the files simply stay (harmless).
+    for (let round = 0; hasServiceKey() && round < 50; round++) {
       const { data: files, error: listErr } = await sb.storage.from(BUCKET).list(folder, { limit: 1000 });
       if (listErr) return json({ error: listErr.message }, 400);
       if (!files?.length) break;
@@ -40,8 +41,8 @@ export async function DELETE(req: Request) {
       if (error) return json({ error: error.message }, 400);
       if (files.length < 1000) break;
     }
-    const { error } = await sb.from("photo_sessions").delete().eq("id", id);
-    if (error) return json({ error: error.message }, 400);
+    const { error } = await sb.rpc("admin_delete_session", { p_pin: pin, p_id: id });
+    if (error) { const r = rpcError(error.message); return json({ error: r.error }, r.status); }
     return json({ ok: true });
   } catch (e) {
     return errorResponse(e);
