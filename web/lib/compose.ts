@@ -116,7 +116,7 @@ export function drawComposition(
     }
     ctx.restore();
     if (cfg.frame_style === "clean_border") strokeInside(ctx, s, rad, thin * 2, accent);
-    if (cfg.frame_style === "double_gold") strokeInside(ctx, s, rad, thin, accent);
+    if (cfg.frame_style === "double_gold" || cfg.frame_style === "marquee") strokeInside(ctx, s, rad, thin, accent);
   });
 
   // 3. banner + texts
@@ -127,7 +127,7 @@ export function drawComposition(
     roundRectPath(ctx, b.x, b.y, b.w, b.h, rad);
     ctx.fill();
     if (cfg.frame_style === "clean_border") strokeInside(ctx, b, rad, thin * 2, accent);
-    if (cfg.frame_style === "double_gold") strokeInside(ctx, b, rad, thin, accent);
+    if (cfg.frame_style === "double_gold" || cfg.frame_style === "marquee") strokeInside(ctx, b, rad, thin, accent);
 
     const cx = b.x + b.w / 2;
     const maxW = b.w - 2 * g.pad;
@@ -174,6 +174,34 @@ export function drawComposition(
     const rr = rnd(R * 0.5);
     strokeInside(ctx, { x: o1, y: o1, w: W - 2 * o1, h: H - 2 * o1 }, rr, w1, accent);
     strokeInside(ctx, { x: o2, y: o2, w: W - 2 * o2, h: H - 2 * o2 }, rr, w2, accent);
+  }
+
+  // 4b. circus marquee: warm light bulbs running around the border
+  if (cfg.frame_style === "marquee" && B >= 10) {
+    const inset = B / 2;
+    const r = Math.max(4, rnd(B * 0.17));
+    const step = Math.max(r * 3.4, rnd(B * 0.9));
+    const pts: [number, number][] = [];
+    const edge = (x0: number, y0: number, x1: number, y1: number) => {
+      const len = Math.hypot(x1 - x0, y1 - y0), n = Math.max(1, Math.round(len / step));
+      for (let i = 0; i < n; i++) pts.push([x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n]);
+    };
+    edge(inset, inset, W - inset, inset);
+    edge(W - inset, inset, W - inset, H - inset);
+    edge(W - inset, H - inset, inset, H - inset);
+    edge(inset, H - inset, inset, inset);
+    for (const [x, y] of pts) {
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r * 3.2);
+      g.addColorStop(0, "rgba(255,214,120,0.75)");
+      g.addColorStop(1, "rgba(255,214,120,0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(x - r * 3.2, y - r * 3.2, r * 6.4, r * 6.4);
+      const b = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, r * 0.1, x, y, r);
+      b.addColorStop(0, "#fffbe6");
+      b.addColorStop(1, "#ffc24a");
+      ctx.fillStyle = b;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    }
   }
 
   // 5. custom transparent PNG on top

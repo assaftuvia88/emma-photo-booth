@@ -122,11 +122,11 @@ export default function GuestPage() {
           <p className="text-sm font-bold" style={{ color: "var(--ink)", opacity: .75 }}>
             {config.event_title}{config.event_subtitle ? ` · ${config.event_subtitle}` : ""}
           </p>
-          <h1 className="text-[1.75rem] font-black leading-tight" style={{ color: "var(--text)" }}>התמונה שלכם מוכנה ✨</h1>
+          <h1 className="text-[1.75rem] font-black leading-tight" style={{ color: "var(--page-text, var(--text))" }}>התמונה שלכם מוכנה ✨</h1>
         </header>
 
         {!editing && (hasGif || hasRaw) && (
-          <div className="mx-auto flex gap-1 rounded-full p-1 shadow-sm" style={{ background: "var(--banner)", boxShadow: "inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent)" }}>
+          <div className="on-banner mx-auto flex gap-1 rounded-full p-1 shadow-sm" style={{ background: "var(--banner)", boxShadow: "inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent)" }}>
             {([["final", "התמונה"], ...(hasGif ? [["gif", "GIF מונפש"]] : []), ...(hasRaw ? [["raw", "תמונות בודדות"]] : [])] as [View, string][]).map(([k, l]) => (
               <button key={k} onClick={() => setView(k)} aria-pressed={view === k} className="min-h-10 rounded-full px-4 text-sm font-bold transition"
                 style={view === k ? { background: "var(--accent)", color: "#fff" } : { color: "var(--ink)" }}>{l}</button>
@@ -168,7 +168,7 @@ export default function GuestPage() {
 
         {/* ---- blessing ---- */}
         {editing ? (
-          <div className="animate-rise space-y-3 rounded-3xl p-4 shadow-lg" style={{ background: "var(--banner)", boxShadow: "0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent), 0 14px 34px -16px rgb(0 0 0 / .35)" }}>
+          <div className="on-banner animate-rise space-y-3 rounded-3xl p-4 shadow-lg" style={{ background: "var(--banner)", boxShadow: "0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent), 0 14px 34px -16px rgb(0 0 0 / .35)" }}>
             <p className="text-lg font-black" style={{ color: "var(--ink)" }}>{polaroid ? "✍️ כתבו ברכה, והיא תיכתב על הפולארויד" : "💌 כתבו ברכה, והיא תופיע לצד התמונה בספר האלבום"}</p>
             <textarea value={text} autoFocus rows={3} maxLength={polaroid ? MAX_BLESSING : 280} onChange={(e) => setText(e.target.value)}
               placeholder={polaroid ? `מזל טוב ${config.celebrant_name}! 💕` : "כתבו כאן את הברכה…"}
@@ -213,6 +213,7 @@ export default function GuestPage() {
         <Link href="/album" className="btn btn-ghost min-h-14 text-lg">
           <BookOpen className="size-5" /> לכל האלבום 📸
         </Link>
+        <Link href="/queue" className="btn btn-ghost min-h-14 text-lg">📸 להצטלם שוב</Link>
       </div>
     </main>
   );

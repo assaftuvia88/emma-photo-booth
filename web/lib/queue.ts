@@ -18,6 +18,9 @@ export interface QueueState {
   session_id?: string | null;
   current_name?: string | null;
   server_now?: string;
+  layout_mode?: string | null;
+  backdrop_id?: string | null;
+  pending_message?: string | null;
 }
 
 /** Row of public.booth_queue as the booth sees it over Realtime. */
@@ -31,9 +34,11 @@ export interface QueueRow {
   activated_at: string | null;
   turn_expires_at: string | null;
   shooting_started_at: string | null;
+  backdrop_id: string | null;
+  pending_message: string | null;
 }
 
-export const QUEUE_COLUMNS = "id,name,status,layout_mode,session_id,created_at,activated_at,turn_expires_at,shooting_started_at";
+export const QUEUE_COLUMNS = "id,name,status,layout_mode,session_id,created_at,activated_at,turn_expires_at,shooting_started_at,backdrop_id,pending_message";
 
 const TOKEN_KEY = "booth_queue_token";
 
@@ -64,8 +69,8 @@ function hebrew(e: { message?: string } | null): string {
   return key ? HEBREW_ERRORS[key] : "אין חיבור כרגע, נסו שוב";
 }
 
-export async function joinQueue(name: string): Promise<{ token: string; entry_id: string }> {
-  const { data, error } = await supabase().rpc("queue_join", { p_name: name.slice(0, 40) });
+export async function joinQueue(name: string, layout?: LayoutMode | null, backdrop?: string | null): Promise<{ token: string; entry_id: string }> {
+  const { data, error } = await supabase().rpc("queue_join", { p_name: name.slice(0, 40), p_layout: layout ?? null, p_backdrop: backdrop ?? null });
   if (error || !data) throw new Error(hebrew(error));
   const d = data as { token: string; entry_id: string };
   saveToken(d.token);
@@ -76,6 +81,14 @@ export async function fetchQueueStatus(token: string): Promise<QueueState> {
   const { data, error } = await supabase().rpc("queue_status", { p_token: token });
   if (error || !data) throw new Error(hebrew(error));
   return data as QueueState;
+}
+
+/** Change design / backdrop, or save the blessing written while waiting (undefined fields stay as they are). */
+export async function updateQueue(token: string, patch: { layout?: LayoutMode; backdrop?: string; message?: string }) {
+  const { error } = await supabase().rpc("queue_update", {
+    p_token: token, p_layout: patch.layout ?? null, p_backdrop: patch.backdrop ?? null, p_message: patch.message ?? null,
+  });
+  if (error) throw new Error(hebrew(error));
 }
 
 export async function leaveQueue(token: string) {

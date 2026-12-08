@@ -15,12 +15,12 @@ export default function Home() {
         <span className="mx-auto mb-3 flex size-16 items-center justify-center rounded-full" style={{ background: "var(--accent-soft)", color: "var(--accent-deep)" }}>
           <Camera className="size-8" />
         </span>
-        <h1 className="text-4xl font-black" style={{ color: "var(--text)" }}>עמדת צילום</h1>
+        <h1 className="text-4xl font-black" style={{ color: "var(--page-text, var(--text))" }}>עמדת צילום</h1>
         <p className="mt-1 font-medium" style={{ color: "var(--ink)", opacity: .75 }}>בחרו לאן להיכנס</p>
       </header>
       <div className="grid w-full max-w-md gap-3">
         {links.map(({ href, label, hint, icon: Icon }) => (
-          <Link key={href} href={href} className="flex min-h-16 items-center gap-4 rounded-2xl px-4 py-3 shadow-[0_8px_24px_-14px_rgb(0_0_0/.35)] transition active:scale-[.98]"
+          <Link key={href} href={href} className="on-banner flex min-h-16 items-center gap-4 rounded-2xl px-4 py-3 shadow-[0_8px_24px_-14px_rgb(0_0_0/.35)] transition active:scale-[.98]"
             style={{ background: "var(--banner)", boxShadow: "0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent), 0 8px 24px -14px rgb(0 0 0 / .35)" }}>
             <span className="flex size-11 shrink-0 items-center justify-center rounded-xl" style={{ background: "var(--accent-soft)", color: "var(--accent-deep)" }}>
               <Icon className="size-6" />

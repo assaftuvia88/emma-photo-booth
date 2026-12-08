@@ -53,7 +53,7 @@ export default function RemotePage() {
     <main className="event-theme event-glow flex min-h-dvh flex-col items-center justify-between gap-6 p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1.5rem,env(safe-area-inset-top))] text-center">
       <header className="space-y-1">
         <p className="text-sm font-bold" style={{ color: "var(--ink)", opacity: .7 }}>שלט רחוק לעמדה</p>
-        <h1 className="text-[1.75rem] font-black leading-tight" style={{ color: "var(--text)" }}>{config?.event_title ?? "…"}</h1>
+        <h1 className="text-[1.75rem] font-black leading-tight" style={{ color: "var(--page-text, var(--text))" }}>{config?.event_title ?? "…"}</h1>
       </header>
 
       {!busy && !stale && (status?.layouts?.length ?? 0) > 1 ? (

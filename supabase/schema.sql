@@ -458,3 +458,139 @@ begin
 end $$;
 revoke all on function public.queue_join(text) from public;
 grant execute on function public.queue_join(text) to anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- 8. Circus edition: green screen (chroma key) + chosen backdrops, logo text,
+--    marquee frame, and a phone-first queue (choose design + backdrop + blessing before the turn)
+-- ---------------------------------------------------------------------
+alter table public.booth_config add column if not exists logo_text          text    not null default 'Emma''s Circus';
+alter table public.booth_config add column if not exists chroma_enabled     boolean not null default false;
+alter table public.booth_config add column if not exists chroma_key_color   text    not null default '#00B140';
+alter table public.booth_config add column if not exists chroma_similarity  real    not null default 0.30;
+alter table public.booth_config add column if not exists chroma_smoothness  real    not null default 0.10;
+alter table public.booth_config add column if not exists chroma_spill       real    not null default 0.65;
+alter table public.booth_config add column if not exists realism            real    not null default 0.60;
+alter table public.booth_config add column if not exists backdrops          jsonb   not null default
+  '[{"id":"bigtop","name":"בתוך האוהל הגדול","src":"builtin:bigtop"},
+    {"id":"curtain","name":"הבמה עם הווילון","src":"builtin:curtain"},
+    {"id":"nightfair","name":"יריד בלילה","src":"builtin:nightfair"},
+    {"id":"spotlight","name":"זרקורים בזירה","src":"builtin:spotlight"},
+    {"id":"poster","name":"פוסטר קרקס וינטג׳","src":"builtin:poster"}]'::jsonb;
+
+alter table public.booth_config drop constraint if exists booth_config_logo_text_check;
+alter table public.booth_config add constraint booth_config_logo_text_check check (char_length(logo_text) between 1 and 40);
+alter table public.booth_config drop constraint if exists booth_config_chroma_check;
+alter table public.booth_config add constraint booth_config_chroma_check check (
+  chroma_key_color ~ '^#[0-9A-Fa-f]{6}$'
+  and chroma_similarity between 0 and 1 and chroma_smoothness between 0 and 1
+  and chroma_spill between 0 and 1 and realism between 0 and 1);
+alter table public.booth_config drop constraint if exists booth_config_backdrops_check;
+alter table public.booth_config add constraint booth_config_backdrops_check check (
+  jsonb_typeof(backdrops) = 'array' and jsonb_array_length(backdrops) <= 24);
+
+-- new built-in frame: marquee light bulbs
+alter table public.booth_config drop constraint if exists booth_config_frame_style_check;
+alter table public.booth_config add constraint booth_config_frame_style_check check (
+  frame_style in ('none','clean_border','double_gold','confetti','custom_png','marquee'));
+
+alter table public.booth_queue add column if not exists backdrop_id     text check (backdrop_id is null or char_length(backdrop_id) <= 60);
+alter table public.booth_queue add column if not exists pending_message text check (pending_message is null or char_length(pending_message) <= 280);
+
+-- join with the chosen design + backdrop (the phone asks for them before joining)
+drop function if exists public.queue_join(text);
+create or replace function public.queue_join(p_name text, p_layout text default null, p_backdrop text default null) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_entry uuid; v_token uuid; v_name text := left(btrim(coalesce(p_name, '')), 40);
+        v_layouts jsonb; v_layout text;
+begin
+  if not coalesce((select queue_enabled from public.booth_config where id = 1), false) then
+    raise exception 'queue_closed' using errcode = 'P0001';
+  end if;
+  if v_name = '' then raise exception 'name_required' using errcode = 'P0001'; end if;
+  if (select count(*) from public.booth_queue where status = 'waiting') >= 150 then
+    raise exception 'queue_full' using errcode = 'P0001';
+  end if;
+  select enabled_layouts into v_layouts from public.booth_config where id = 1;
+  v_layout := case when p_layout is not null and v_layouts ? p_layout then p_layout else v_layouts ->> 0 end;
+  insert into public.booth_queue (name, layout_mode, backdrop_id)
+       values (v_name, v_layout, nullif(left(coalesce(p_backdrop, ''), 60), ''))
+    returning id into v_entry;
+  insert into public.booth_queue_tokens (entry_id) values (v_entry) returning token into v_token;
+  perform public.queue_tick();
+  return json_build_object('entry_id', v_entry, 'token', v_token);
+end $$;
+
+-- change design / backdrop, or write the blessing while waiting (any field left null stays as is)
+create or replace function public.queue_update(p_token uuid, p_layout text default null, p_backdrop text default null, p_message text default null)
+returns void language plpgsql security definer set search_path = '' as $$
+declare v_layouts jsonb;
+begin
+  select enabled_layouts into v_layouts from public.booth_config where id = 1;
+  update public.booth_queue q set
+      layout_mode     = case when p_layout is not null and v_layouts ? p_layout then p_layout else q.layout_mode end,
+      backdrop_id     = coalesce(nullif(left(coalesce(p_backdrop, ''), 60), ''), q.backdrop_id),
+      pending_message = case when p_message is null then q.pending_message
+                             else nullif(left(btrim(p_message), 280), '') end
+    from public.booth_queue_tokens k
+   where k.entry_id = q.id and k.token = p_token and q.status in ('waiting','active');
+end $$;
+
+create or replace function public.queue_status(p_token uuid) returns json
+language plpgsql security definer set search_path = '' as $$
+declare e public.booth_queue; v_ahead int; v_busy boolean; v_current text;
+begin
+  perform public.queue_tick();
+  select q.* into e from public.booth_queue q
+    join public.booth_queue_tokens k on k.entry_id = q.id where k.token = p_token;
+  if not found then return json_build_object('status', 'unknown'); end if;
+  select count(*) into v_ahead from public.booth_queue where status = 'waiting' and created_at < e.created_at;
+  select exists (select 1 from public.booth_queue where status in ('active','shooting') and id <> e.id) into v_busy;
+  select name into v_current from public.booth_queue where status in ('active','shooting') order by activated_at desc limit 1;
+  return json_build_object(
+    'entry_id', e.id, 'status', e.status, 'name', e.name,
+    'ahead', v_ahead + case when v_busy and e.status = 'waiting' then 1 else 0 end,
+    'turn_expires_at', e.turn_expires_at, 'session_id', e.session_id,
+    'current_name', v_current, 'server_now', now(),
+    'layout_mode', e.layout_mode, 'backdrop_id', e.backdrop_id, 'pending_message', e.pending_message);
+end $$;
+
+-- the shutter: keeps the design chosen at join unless a new one is passed
+create or replace function public.queue_claim(p_token uuid, p_layout text) returns json
+language plpgsql security definer set search_path = '' as $$
+declare e public.booth_queue; v_layouts jsonb; v_layout text;
+begin
+  perform public.queue_tick();
+  select q.* into e from public.booth_queue q
+    join public.booth_queue_tokens k on k.entry_id = q.id where k.token = p_token;
+  if not found or e.status <> 'active' then
+    raise exception 'not_your_turn' using errcode = 'P0001';
+  end if;
+  select enabled_layouts into v_layouts from public.booth_config where id = 1;
+  v_layout := case when p_layout is not null and v_layouts ? p_layout then p_layout
+                   when e.layout_mode is not null and v_layouts ? e.layout_mode then e.layout_mode
+                   else v_layouts ->> 0 end;
+  update public.booth_queue set status = 'shooting', shooting_started_at = now(), layout_mode = v_layout
+   where id = e.id;
+  return json_build_object('entry_id', e.id, 'layout', v_layout);
+end $$;
+
+-- finishing also carries the blessing written while waiting over to the photo
+create or replace function public.queue_finish(p_entry uuid, p_session text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v_msg text;
+begin
+  update public.booth_queue q set status = 'done', session_id = p_session, finished_at = now()
+   where q.id = p_entry and q.status = 'shooting'
+     and exists (select 1 from public.photo_sessions s
+                  where s.id = p_session and s.created_at >= q.shooting_started_at - interval '5 seconds')
+  returning pending_message into v_msg;
+  if v_msg is not null then
+    update public.photo_sessions set guest_message = v_msg where id = p_session and guest_message is null;
+  end if;
+  perform public.queue_tick();
+end $$;
+
+revoke all on function public.queue_join(text, text, text)         from public;
+revoke all on function public.queue_update(uuid, text, text, text) from public;
+grant execute on function public.queue_join(text, text, text)         to anon, authenticated;
+grant execute on function public.queue_update(uuid, text, text, text) to anon, authenticated;

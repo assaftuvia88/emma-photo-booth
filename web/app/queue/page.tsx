@@ -3,13 +3,17 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
-import { Camera, Clock, GalleryVertical, Image as ImageIcon, LayoutGrid, Loader2, LogOut, SquareUser, Users, X } from "lucide-react";
-import { LayoutMode, layoutLabel, shotCount } from "@/lib/config";
+import { ArrowRight, Camera, Check, GalleryVertical, Image as ImageIcon, LayoutGrid, Loader2, LogOut, PenLine, SquareUser, Users, X } from "lucide-react";
+import { Backdrop, isLayout, LayoutMode, layoutLabel, shotCount } from "@/lib/config";
 import { useBoothConfig, useThemeVars } from "@/lib/hooks";
 import { supabase } from "@/lib/supabase";
 import { beep, unlockAudio } from "@/lib/beep";
+import { backdropImage, findBackdrop } from "@/lib/backdrops";
 import { BoothStatus, EV_STATUS, REMOTE_CHANNEL } from "@/lib/remote";
-import { claimTurn, fetchQueueStatus, joinQueue, leaveQueue, QUEUE_COLUMNS, QueueRow, QueueState, saveToken, useQueueToken } from "@/lib/queue";
+import {
+  claimTurn, fetchQueueStatus, joinQueue, leaveQueue, QUEUE_COLUMNS, QueueRow, QueueState, saveToken, updateQueue, useQueueToken,
+} from "@/lib/queue";
+import CircusLogo from "@/components/circus/CircusLogo";
 
 const LAYOUT_ICON: Record<LayoutMode, LucideIcon> = {
   single: ImageIcon, polaroid: SquareUser, strip_3: GalleryVertical, collage_2x2: LayoutGrid,
@@ -22,7 +26,62 @@ function turnAlert() {
   [523, 659, 784, 1047].forEach((f, i) => setTimeout(() => beep(f, i === 3 ? 380 : 170, 0.35), i * 170));
 }
 
-/** Guest phone: join the line → see your place → your phone becomes the shutter → follow the shoot → your photo opens. */
+/** Backdrop preview tile (built-ins are painted in code, uploads are images). */
+function BackdropThumb({ b, logo, selected, onPick }: { b: Backdrop; logo: string; selected: boolean; onPick: () => void }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    let alive = true;
+    backdropImage(b, logo).then((img) => {
+      const c = ref.current;
+      if (!alive || !c) return;
+      const ctx = c.getContext("2d");
+      if (!ctx) return;
+      const k = Math.max(c.width / img.w, c.height / img.h);
+      ctx.drawImage(img.el, (c.width - img.w * k) / 2, (c.height - img.h * k) / 2, img.w * k, img.h * k);
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [b, logo]);
+  return (
+    <button type="button" onClick={onPick} aria-pressed={selected}
+      className="relative overflow-hidden rounded-2xl text-right transition active:scale-[.98]"
+      style={{ boxShadow: selected ? "0 0 0 4px var(--accent), 0 12px 28px -10px rgb(0 0 0 / .5)" : "0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent), 0 8px 20px -12px rgb(0 0 0 / .4)" }}>
+      <canvas ref={ref} width={320} height={180} className="block aspect-video w-full bg-neutral-800" />
+      <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 to-transparent px-3 pb-2 pt-6 text-sm font-bold text-white">{b.name}</span>
+      {selected && (
+        <span className="absolute left-2 top-2 flex size-8 items-center justify-center rounded-full text-white" style={{ background: "var(--accent)" }}>
+          <Check className="size-5" strokeWidth={3} />
+        </span>
+      )}
+    </button>
+  );
+}
+
+/** Design cards (big, one tap). */
+function DesignPicker({ layouts, value, onPick }: { layouts: LayoutMode[]; value: LayoutMode | null; onPick: (l: LayoutMode) => void }) {
+  return (
+    <div className="grid gap-3">
+      {layouts.map((l) => {
+        const Icon = LAYOUT_ICON[l];
+        const on = l === value;
+        return (
+          <button key={l} type="button" onClick={() => onPick(l)} aria-pressed={on}
+            className="flex min-h-20 items-center gap-4 rounded-3xl px-5 text-right font-black transition active:scale-[.98]"
+            style={on
+              ? { background: "var(--accent)", color: "#fff", boxShadow: "0 0 0 4px color-mix(in srgb, var(--accent) 35%, transparent)" }
+              : { background: "var(--banner)", color: "var(--ink)", boxShadow: "inset 0 0 0 2px color-mix(in srgb, var(--accent) 40%, transparent)" }}>
+            <Icon className="size-9 shrink-0" />
+            <span className="flex-1 text-2xl">{layoutLabel(l)}</span>
+            <span className="text-sm font-bold opacity-85">{shotCount(l) === 1 ? "צילום אחד" : `${shotCount(l)} צילומים`}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+type Step = "name" | "design" | "backdrop";
+
+/** Guest phone: register → choose design & circus backdrop → wait (with a blessing) → the phone is the shutter → photo opens. */
 export default function QueuePage() {
   const { config } = useBoothConfig();
   useThemeVars(config);
@@ -30,15 +89,20 @@ export default function QueuePage() {
   const token = useQueueToken();
 
   const [state, setState] = useState<QueueState | null>(null);
+  const [step, setStep] = useState<Step>("name");
   const [name, setName] = useState("");
+  const [layout, setLayout] = useState<LayoutMode | null>(null);
+  const [backdrop, setBackdrop] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [booth, setBooth] = useState<BoothStatus | null>(null);
   const [clockSkew, setClockSkew] = useState(0);
   const [now, setNow] = useState(0);
-  const [pick, setPick] = useState<LayoutMode | null>(null);
   const [showLine, setShowLine] = useState(false);
   const [line, setLine] = useState<QueueRow[]>([]);
+  const [editing, setEditing] = useState<null | "design" | "backdrop">(null);
+  const [msg, setMsg] = useState<string | null>(null);   // blessing draft (null = untouched → show the saved one)
+  const [msgSaved, setMsgSaved] = useState(false);
   const lastStatus = useRef<string | null>(null);
 
   // our place in line: poll + refresh instantly on any queue change over Realtime
@@ -102,7 +166,6 @@ export default function QueuePage() {
     return () => { document.removeEventListener("visibilitychange", onVis); lock?.release().catch(() => {}); };
   }, [token]);
 
-  // 1-second clock for the "turn held for" countdown
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
@@ -129,150 +192,214 @@ export default function QueuePage() {
     }
   }, [state?.status, state?.session_id, router]);
 
-  const join = async () => {
+  if (!config || token === undefined) {
+    return <main className="event-theme flex min-h-dvh items-center justify-center"><Loader2 className="size-10 animate-spin" /></main>;
+  }
+
+  const layouts = config.enabled_layouts;
+  const backdrops = config.chroma_enabled ? config.backdrops : [];
+  const chosenLayout = layout && layouts.includes(layout) ? layout : layouts.length === 1 ? layouts[0] : null;
+  const chosenBackdrop = backdrop && backdrops.some((b) => b.id === backdrop) ? backdrop : null;
+  const secondsLeft = state?.turn_expires_at && now
+    ? Math.max(0, Math.ceil((new Date(state.turn_expires_at).getTime() - (now + clockSkew)) / 1000)) : null;
+  const inLine = !!token && !!state && ["waiting", "active", "shooting", "done"].includes(state.status);
+  const resuming = !!token && !state && !err;
+  const shootingNow = booth?.phase === "shooting";
+  const myLayout = isLayout(state?.layout_mode) ? state.layout_mode : null;
+  const myBackdrop = findBackdrop(backdrops, state?.backdrop_id);
+
+  const join = async (l: LayoutMode | null, b: string | null) => {
+    setBusy(true); setErr(null);
+    try { await joinQueue(name.trim(), l, b); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  const nextFromName = () => {
     if (!name.trim()) { setErr("כתבו שם כדי שיראו מי בתור"); return; }
     unlockAudio(); // this tap unlocks sound, so we can ring when the turn arrives
-    setBusy(true); setErr(null);
-    try { await joinQueue(name.trim()); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+    setErr(null);
+    if (layouts.length > 1) setStep("design");
+    else if (backdrops.length) setStep("backdrop");
+    else join(layouts[0], null);
+  };
+  const pickDesign = (l: LayoutMode) => {
+    setLayout(l);
+    if (backdrops.length) setStep("backdrop"); else join(l, null);
   };
   const leave = async () => {
     if (!token) return;
     setBusy(true);
-    try { await leaveQueue(token); setState(null); } finally { setBusy(false); }
+    try { await leaveQueue(token); setState(null); setStep("name"); } finally { setBusy(false); }
   };
-  const shoot = async (layout?: LayoutMode) => {
+  const change = async (patch: { layout?: LayoutMode; backdrop?: string }) => {
+    if (!token) return;
+    try {
+      await updateQueue(token, patch);
+      setState((s) => (s ? { ...s, layout_mode: patch.layout ?? s.layout_mode, backdrop_id: patch.backdrop ?? s.backdrop_id } : s));
+    } catch (e) { setErr((e as Error).message); }
+    setEditing(null);
+  };
+  const saveMsg = async () => {
+    if (!token || msg === null) return;
+    setBusy(true);
+    try {
+      await updateQueue(token, { message: msg });
+      setState((s) => (s ? { ...s, pending_message: msg.trim() || null } : s));
+      setMsgSaved(true); setMsg(null);
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+  };
+  const shoot = async () => {
     if (!token) return;
     unlockAudio();
     navigator.vibrate?.(80);
     setBusy(true); setErr(null);
     try {
-      await claimTurn(token, layout);
+      await claimTurn(token);
       setState((s) => (s ? { ...s, status: "shooting" } : s));
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
 
-  if (!config || token === undefined) {
-    return <main className="event-theme flex min-h-dvh items-center justify-center"><Loader2 className="size-10 animate-spin" /></main>;
-  }
-
-  const secondsLeft = state?.turn_expires_at && now
-    ? Math.max(0, Math.ceil((new Date(state.turn_expires_at).getTime() - (now + clockSkew)) / 1000)) : null;
-  const layouts = config.enabled_layouts;
-  const chosen = pick && layouts.includes(pick) ? pick : layouts[0];
-  const inLine = !!token && !!state && ["waiting", "active", "shooting", "done"].includes(state.status);
-  const resuming = !!token && !state && !err;
-  const shootingNow = booth?.phase === "shooting";
+  const blessingValue = msg ?? state?.pending_message ?? "";
 
   return (
     <main className="event-theme event-glow relative flex min-h-dvh flex-col pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-      {/* corner: see the whole line */}
       {inLine && (
         <button onClick={() => setShowLine(true)} aria-label="הצגת כל התור"
           className="glass absolute left-3 top-[max(.75rem,env(safe-area-inset-top))] z-20 flex items-center gap-1.5 rounded-full px-3 py-2 text-sm font-bold"
           style={{ color: "var(--ink)" }}>
-          <Users className="size-4" /> כל התור
+          <Users className="size-4" /> מי בתור
         </button>
       )}
 
-      <header className="px-5 pb-2 pt-[max(1.25rem,env(safe-area-inset-top))] text-center">
-        <p className="text-sm font-semibold" style={{ color: "var(--ink)" }}>תור לעמדת הצילום 📸</p>
-        <h1 className="text-[1.7rem] font-black leading-tight">{config.event_title}</h1>
+      <header className="flex justify-center px-5 pb-1 pt-[max(2.75rem,env(safe-area-inset-top))]">
+        <CircusLogo text={config.logo_text} size="2.6rem" bulbs={false} />
       </header>
 
-      <div className="flex flex-1 flex-col items-center justify-center gap-6 px-5">
+      <div className="flex flex-1 flex-col items-center justify-center gap-6 px-5 py-4">
         {resuming && <Loader2 className="size-10 animate-spin" />}
 
-        {/* ---------- not in line yet ---------- */}
+        {/* ---------- registration: name → design → backdrop ---------- */}
         {!inLine && !resuming && (
           !config.queue_enabled ? (
             <div className="glass animate-rise w-full max-w-sm rounded-3xl p-6 text-center">
               <p className="text-2xl font-black">התור סגור כרגע</p>
-              <p className="mt-2" style={{ color: "var(--ink)" }}>אפשר לגשת ישר לעמדה ולהצטלם 😊</p>
               <Link href="/album" className="btn btn-ghost mt-5 w-full">לאלבום 📸</Link>
             </div>
           ) : (
-            <form onSubmit={(e) => { e.preventDefault(); join(); }} className="glass animate-rise w-full max-w-sm space-y-4 rounded-3xl p-6 text-center">
-              {state?.status === "skipped" && (
-                <p className="rounded-2xl bg-amber-50 px-4 py-3 font-semibold text-amber-800">התור שלך עבר 😕 אפשר להיכנס שוב</p>
+            <div className="glass animate-rise w-full max-w-sm space-y-4 rounded-3xl p-5 text-center">
+              {state?.status === "skipped" && step === "name" && (
+                <p className="rounded-2xl bg-amber-50 px-4 py-3 font-semibold text-amber-800">התור שלך עבר 😕 אפשר להירשם שוב</p>
               )}
-              <div className="mx-auto flex size-16 items-center justify-center rounded-full" style={{ background: "var(--accent-soft)" }}>
-                <Users className="size-8" style={{ color: "var(--accent-deep)" }} />
-              </div>
-              <p className="text-2xl font-black">נכנסים לתור</p>
-              <p className="text-sm" style={{ color: "var(--ink)" }}>כשיגיע התור שלך הטלפון יצלצל, והמסך יהפוך לכפתור הצילום 📲</p>
-              <label className="block text-right">
-                <span className="mb-1 block text-sm font-bold" style={{ color: "var(--ink)" }}>השם שלך</span>
-                <input value={name} onChange={(e) => setName(e.target.value.slice(0, 40))} required autoComplete="given-name"
-                  placeholder="כדי שיראו מי לפני מי"
-                  className="w-full rounded-2xl border-2 bg-white px-4 py-3.5 text-center text-lg text-slate-800 outline-none"
-                  style={{ borderColor: "var(--accent)" }} />
-              </label>
-              <button type="submit" disabled={busy || !name.trim()} className="btn btn-accent min-h-16 w-full text-xl">
-                {busy ? <Loader2 className="size-6 animate-spin" /> : "כניסה לתור"}
-              </button>
+              {step !== "name" && (
+                <button type="button" onClick={() => setStep(step === "backdrop" && layouts.length > 1 ? "design" : "name")}
+                  className="flex items-center gap-1 text-sm font-bold" style={{ color: "var(--ink)" }}>
+                  <ArrowRight className="size-4" /> חזרה
+                </button>
+              )}
+
+              {step === "name" && (
+                <form onSubmit={(e) => { e.preventDefault(); nextFromName(); }} className="space-y-4">
+                  <p className="text-2xl font-black">נרשמים לצילום 🎪</p>
+                  <input value={name} onChange={(e) => setName(e.target.value.slice(0, 40))} required autoComplete="given-name"
+                    placeholder="השם שלך"
+                    className="w-full rounded-2xl border-2 bg-white px-4 py-4 text-center text-xl text-slate-800 outline-none"
+                    style={{ borderColor: "var(--accent)" }} />
+                  <button type="submit" disabled={busy || !name.trim()} className="btn btn-accent min-h-16 w-full text-xl">
+                    {busy ? <Loader2 className="size-6 animate-spin" /> : "המשך"}
+                  </button>
+                </form>
+              )}
+
+              {step === "design" && (
+                <>
+                  <p className="text-2xl font-black">איזה סוג תמונה?</p>
+                  <DesignPicker layouts={layouts} value={chosenLayout} onPick={pickDesign} />
+                </>
+              )}
+
+              {step === "backdrop" && (
+                <>
+                  <p className="text-2xl font-black">בחרו רקע קרקסי 🎪</p>
+                  <div className="grid grid-cols-2 gap-3">
+                    {backdrops.map((b) => (
+                      <BackdropThumb key={b.id} b={b} logo={config.logo_text} selected={b.id === chosenBackdrop} onPick={() => setBackdrop(b.id)} />
+                    ))}
+                  </div>
+                  <button onClick={() => join(chosenLayout, chosenBackdrop)} disabled={busy || !chosenBackdrop} className="btn btn-accent min-h-16 w-full text-xl">
+                    {busy ? <Loader2 className="size-6 animate-spin" /> : "נכנסים לתור ✨"}
+                  </button>
+                </>
+              )}
               {err && <p className="text-sm font-medium text-rose-600">{err}</p>}
-            </form>
+            </div>
           )
         )}
 
         {/* ---------- waiting ---------- */}
         {inLine && state.status === "waiting" && (
-          <div className="animate-rise w-full max-w-sm space-y-5 text-center">
+          <div className="animate-rise w-full max-w-sm space-y-4 text-center">
             <p className="text-lg font-bold">היי {state.name} 👋</p>
             {(state.ahead ?? 0) === 0 ? (
               <p className="text-[2.6rem] font-black leading-tight">אתם הבאים! 🎉</p>
             ) : (
-              <>
-                <p className="text-lg font-semibold" style={{ color: "var(--ink)" }}>לפניך בתור</p>
-                <div className="glass mx-auto flex size-44 flex-col items-center justify-center rounded-full">
-                  <span key={state.ahead} className="animate-pop text-[5.5rem] font-black leading-none tabular-nums">{state.ahead}</span>
-                  <span className="text-base font-bold" style={{ color: "var(--ink)" }}>{state.ahead === 1 ? "אדם אחד" : "אנשים"}</span>
-                </div>
-              </>
+              <div className="glass mx-auto flex size-40 flex-col items-center justify-center rounded-full">
+                <span className="text-sm font-bold" style={{ color: "var(--ink)" }}>לפניך</span>
+                <span key={state.ahead} className="animate-pop text-[4.6rem] font-black leading-none tabular-nums">{state.ahead}</span>
+                <span className="text-sm font-bold" style={{ color: "var(--ink)" }}>{state.ahead === 1 ? "אדם אחד" : "אנשים"}</span>
+              </div>
             )}
-            {state.current_name && <p style={{ color: "var(--ink)" }}>עכשיו מצטלם/ת: <b>{state.current_name}</b></p>}
-            <p className="glass mx-auto flex w-fit items-center gap-2 rounded-full px-4 py-2 text-sm" style={{ color: "var(--ink)" }}>
-              <Clock className="size-4" /> השאירו את הדף פתוח, נצלצל כשמגיע תורכם
-            </p>
+            {state.current_name && <p style={{ color: "var(--ink)" }}>עכשיו בזירה: <b>{state.current_name}</b></p>}
+
+            {/* what I chose (changeable) */}
+            <div className="glass space-y-2 rounded-3xl p-3 text-right">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-bold" style={{ color: "var(--ink)" }}>סוג תמונה: <b>{myLayout ? layoutLabel(myLayout) : "—"}</b></span>
+                {layouts.length > 1 && <button onClick={() => setEditing(editing === "design" ? null : "design")} className="text-sm font-bold underline">שינוי</button>}
+              </div>
+              {backdrops.length > 0 && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold" style={{ color: "var(--ink)" }}>רקע: <b>{myBackdrop?.name ?? "—"}</b></span>
+                  <button onClick={() => setEditing(editing === "backdrop" ? null : "backdrop")} className="text-sm font-bold underline">שינוי</button>
+                </div>
+              )}
+              {editing === "design" && <DesignPicker layouts={layouts} value={myLayout} onPick={(l) => change({ layout: l })} />}
+              {editing === "backdrop" && (
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  {backdrops.map((b) => (
+                    <BackdropThumb key={b.id} b={b} logo={config.logo_text} selected={b.id === myBackdrop?.id} onPick={() => change({ backdrop: b.id })} />
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* blessing while waiting */}
+            <div className="glass space-y-2 rounded-3xl p-3 text-right">
+              <p className="flex items-center gap-1.5 text-sm font-bold" style={{ color: "var(--ink)" }}><PenLine className="size-4" /> כתבו ברכה ל{config.celebrant_name} בינתיים</p>
+              <textarea value={blessingValue} onChange={(e) => { setMsg(e.target.value.slice(0, 280)); setMsgSaved(false); }} rows={2}
+                placeholder={myLayout === "polaroid" ? "היא תיכתב על הפולארויד ✍️" : "היא תופיע ליד התמונה באלבום 💌"}
+                className="w-full resize-none rounded-2xl border-2 bg-white p-3 text-lg leading-snug text-slate-800 outline-none"
+                style={{ borderColor: "var(--accent)", fontFamily: `"${config.blessing_font}", cursive` }} />
+              <div className="flex items-center justify-between">
+                <span className="text-xs" style={{ color: "var(--ink)" }}>{msgSaved ? "נשמר ✓" : msg !== null ? "לא נשמר עדיין" : ""}</span>
+                <button onClick={saveMsg} disabled={busy || msg === null} className="btn btn-accent px-5 py-2 text-sm">שמירה</button>
+              </div>
+            </div>
+
             <button onClick={leave} disabled={busy} className="mx-auto flex items-center gap-1.5 text-sm opacity-70">
               <LogOut className="size-4" /> יציאה מהתור
             </button>
           </div>
         )}
 
-        {/* ---------- your turn: the phone IS the shutter ---------- */}
+        {/* ---------- your turn: one big round button ---------- */}
         {inLine && state.status === "active" && (
           <div className="animate-reveal flex w-full max-w-sm flex-1 flex-col items-center justify-center gap-5 text-center">
             <div>
               <p className="text-[2.4rem] font-black leading-tight">התור שלך! 🎉</p>
-              <p className="text-lg" style={{ color: "var(--ink)" }}>עמדו מול האייפד ולחצו כשאתם מוכנים</p>
+              <p className="text-lg" style={{ color: "var(--ink)" }}>עמדו מול המצלמה ולחצו כשאתם מוכנים</p>
             </div>
-
-            {layouts.length > 1 && (
-              <div className="grid w-full gap-2" style={{ gridTemplateColumns: `repeat(${layouts.length}, minmax(0, 1fr))` }}>
-                {layouts.map((l) => {
-                  const Icon = LAYOUT_ICON[l];
-                  const on = l === chosen;
-                  return (
-                    <button key={l} onClick={() => setPick(l)} aria-pressed={on}
-                      className="flex flex-col items-center gap-1 rounded-2xl px-2 py-3 font-black transition"
-                      style={on
-                        ? { background: "var(--accent)", color: "#fff", boxShadow: "0 0 0 4px color-mix(in srgb, var(--accent) 35%, transparent)" }
-                        : { background: "var(--banner)", color: "var(--ink)", boxShadow: "inset 0 0 0 2px color-mix(in srgb, var(--accent) 40%, transparent)" }}>
-                      <Icon className="size-7" />
-                      <span className="text-base leading-tight">{layoutLabel(l)}</span>
-                      <span className="text-xs font-semibold opacity-80">{shotCount(l) === 1 ? "צילום אחד" : `${shotCount(l)} צילומים`}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* the giant shutter */}
             <div className="relative my-2">
               <span aria-hidden className="animate-ring absolute inset-0 rounded-full" style={{ boxShadow: "0 0 0 8px var(--accent)" }} />
               <span aria-hidden className="animate-ring absolute inset-0 rounded-full [animation-delay:1.3s]" style={{ boxShadow: "0 0 0 8px var(--accent)" }} />
-              <button onClick={() => shoot(chosen)} disabled={busy} aria-label="צלמו"
+              <button onClick={shoot} disabled={busy} aria-label="צלמו"
                 className="animate-breathe relative flex size-[min(78vw,19rem)] flex-col items-center justify-center gap-2 rounded-full text-white transition active:scale-95 disabled:opacity-70"
                 style={{
                   background: "radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--accent) 70%, #fff), var(--accent) 45%, var(--accent-deep))",
@@ -283,7 +410,9 @@ export default function QueuePage() {
                 <span className="text-[2.8rem] font-black leading-none">צלמו!</span>
               </button>
             </div>
-
+            <p className="text-sm font-semibold" style={{ color: "var(--ink)" }}>
+              {myLayout ? layoutLabel(myLayout) : ""}{myBackdrop ? ` · ${myBackdrop.name}` : ""}
+            </p>
             {secondsLeft !== null && (
               <p className="glass rounded-full px-4 py-1.5 text-sm font-bold tabular-nums" style={{ color: "var(--ink)" }}>
                 התור נשמר לך עוד {secondsLeft} שניות
@@ -315,14 +444,14 @@ export default function QueuePage() {
                     <span className="text-2xl font-black" style={{ color: "var(--accent-deep)" }}>היכונו…</span>
                   )}
                 </div>
-                <p className="text-base font-semibold" style={{ color: "var(--ink)" }}>הסתכלו על האייפד!</p>
+                <p className="text-base font-semibold" style={{ color: "var(--ink)" }}>הסתכלו על המצלמה!</p>
               </>
             ) : (
               <>
                 <div className="glass flex size-40 items-center justify-center rounded-full">
                   <Loader2 className="size-14 animate-spin" style={{ color: "var(--accent-deep)" }} />
                 </div>
-                <p className="text-[2rem] font-black leading-tight">{booth?.phase === "processing" || state.status === "done" ? "מכינים את התמונה…" : "מתחילים! הסתכלו על האייפד 😁"}</p>
+                <p className="text-[2rem] font-black leading-tight">{booth?.phase === "processing" || state.status === "done" ? "מכינים את התמונה…" : "מתחילים! 🎪"}</p>
                 <p className="text-sm" style={{ color: "var(--ink)" }}>התמונה תיפתח כאן אוטומטית ✨</p>
               </>
             )}

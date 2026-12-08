@@ -25,7 +25,8 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
   const fileRef = useRef<HTMLInputElement>(null);
 
   // the album cover is edited (and saved) in its own tab
-  const strip = (c: BoothConfig) => JSON.stringify({ ...c, updated_at: 0, album_cover: 0 });
+  const OTHER_TABS = { updated_at: 0, album_cover: 0, chroma_enabled: 0, chroma_key_color: 0, chroma_similarity: 0, chroma_smoothness: 0, chroma_spill: 0, realism: 0, backdrops: 0 };
+  const strip = (c: BoothConfig) => JSON.stringify({ ...c, ...OTHER_TABS });
   const dirty = strip(draft) !== strip(base);
   // a newer saved config arrived (Realtime / after save): adopt it unless the admin has unsaved edits.
   // Adjusting state while rendering (instead of in an effect) avoids a stale extra render.
@@ -76,7 +77,11 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
     try {
       const r = await fetch("/api/admin/config", {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ pin, config: { ...draft, album_cover: undefined }, new_pin: newPin || undefined }),
+        body: JSON.stringify({
+          pin, new_pin: newPin || undefined,
+          // fields owned by the cover and green-screen tabs are saved there, never overwritten from here
+          config: { ...draft, album_cover: undefined, chroma_enabled: undefined, chroma_key_color: undefined, chroma_similarity: undefined, chroma_smoothness: undefined, chroma_spill: undefined, realism: undefined, backdrops: undefined },
+        }),
       });
       const d = await r.json();
       if (!r.ok) throw new Error(d.error);
@@ -266,6 +271,10 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
         <Section title="✍️ טקסטים והנחיות">
           <Field label="כותרת האירוע">
             <input className={input} value={draft.event_title} maxLength={120} onChange={(e) => set("event_title", e.target.value)} />
+          </Field>
+          <Field label="לוגו האירוע (טקסט באנגלית בסגנון קרקס)">
+            <input className={input} dir="ltr" value={draft.logo_text} maxLength={40} placeholder="Emma's Circus"
+              onChange={(e) => set("logo_text", e.target.value)} />
           </Field>
           <Field label="שם החוגג/ת">
             <input className={input} value={draft.celebrant_name} maxLength={40} placeholder="אמה"

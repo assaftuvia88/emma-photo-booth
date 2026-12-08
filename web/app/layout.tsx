@@ -18,7 +18,7 @@ export const viewport: Viewport = {
 const FONTS_URL =
   "https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;900&family=Rubik:wght@400;500;700&family=Varela+Round&family=Secular+One" +
   "&family=Gveret+Levin&family=Amatic+SC:wght@400;700&family=Playpen+Sans+Hebrew:wght@400;600&family=Solitreo" +
-  "&family=Frank+Ruhl+Libre:wght@400;700;900&family=Suez+One&family=Bellefair&family=Karantina:wght@400;700&display=swap";
+  "&family=Frank+Ruhl+Libre:wght@400;700;900&family=Suez+One&family=Bellefair&family=Karantina:wght@400;700&family=Rye&display=swap";
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   const envError = supabaseEnvError();

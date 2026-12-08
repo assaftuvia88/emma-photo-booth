@@ -47,6 +47,24 @@ export function useBoothConfig(): { config: BoothConfig | null; error: string | 
 }
 
 /** Applies event font + palette as CSS variables on <body>. */
+function luminance(hex: string) {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+}
+const contrast = (a: string, b: string) => {
+  const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m);
+  return (x + 0.05) / (y + 0.05);
+};
+/** First candidate with WCAG contrast ≥ 4.5 against bg (else the best one). */
+export function readableOn(bg: string, candidates: string[]) {
+  const ok = candidates.find((c) => /^#[0-9a-f]{6}$/i.test(c) && contrast(c, bg) >= 4.5);
+  return ok ?? candidates.reduce((best, c) => (contrast(c, bg) > contrast(best, bg) ? c : best));
+}
+
 export function useThemeVars(config: BoothConfig | null) {
   useEffect(() => {
     if (!config) return;
@@ -55,6 +73,10 @@ export function useThemeVars(config: BoothConfig | null) {
     s.setProperty("--accent", config.accent_color);
     s.setProperty("--banner", config.banner_bg_color);
     s.setProperty("--text", config.text_color);
+    // text_color is designed for the banner; on pages it sits on bg_color. Keep it only if it is legible there.
+    const pageText = readableOn(config.bg_color, [config.text_color, config.banner_bg_color, "#FFFFFF", "#1C1917"]);
+    s.setProperty("--page-text", pageText);
+    s.setProperty("--ink-base", pageText === config.text_color ? "#1c1917" : pageText);
     s.setProperty("--font", `"${config.font_family}"`);
   }, [config]);
 }

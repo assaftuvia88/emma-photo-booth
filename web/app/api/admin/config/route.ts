@@ -1,5 +1,5 @@
 import {
-  ASPECT_OPTIONS, BLESSING_FONTS, COVER_FONTS, COVER_STYLES, DEFAULT_COVER, FONT_OPTIONS, FRAME_OPTIONS,
+  ASPECT_OPTIONS, BLESSING_FONTS, BUILTIN_BACKDROPS, COVER_FONTS, COVER_STYLES, DEFAULT_COVER, FONT_OPTIONS, FRAME_OPTIONS,
   isLayout, LAYOUT_OPTIONS, TEMPLATE_KEYS,
 } from "@/lib/config";
 import { checkPin, json, supabaseAdmin } from "@/lib/supabaseAdmin";
@@ -20,7 +20,7 @@ const PIN = /^\d{4,12}$/;
  * i.e. files uploaded through /api/admin/upload. A foreign host without CORS would taint the booth
  * canvas and make every session fail. Returns the URL, null (cleared) or undefined (rejected → field left unchanged).
  */
-function bucketUrl(folder: "overlays" | "covers") {
+function bucketUrl(folder: "overlays" | "covers" | "backdrops") {
   return (v: unknown): string | null | undefined => {
     if (v === null) return null;
     const base = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/+$/, "");
@@ -32,6 +32,28 @@ function bucketUrl(folder: "overlays" | "covers") {
 }
 const overlayUrl = bucketUrl("overlays");
 const coverUrl = bucketUrl("covers");
+const backdropUrl = bucketUrl("backdrops");
+const unit = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : undefined);
+
+/** Green-screen backdrops: built-ins ("builtin:<key>") or images uploaded to booth-media/backdrops/. */
+function sanitizeBackdrops(v: unknown) {
+  if (!Array.isArray(v)) return undefined;
+  const out: { id: string; name: string; src: string }[] = [];
+  const seen = new Set<string>();
+  for (const raw of v.slice(0, 24)) {
+    if (!raw || typeof raw !== "object") continue;
+    const b = raw as Record<string, unknown>;
+    const id = typeof b.id === "string" && /^[A-Za-z0-9_-]{1,60}$/.test(b.id) ? b.id : null;
+    const name = typeof b.name === "string" ? b.name.trim().slice(0, 40) : "";
+    let src: string | null | undefined = null;
+    if (typeof b.src === "string" && b.src.startsWith("builtin:")) src = (BUILTIN_BACKDROPS as readonly string[]).includes(b.src.slice(8)) ? b.src : null;
+    else src = backdropUrl(b.src);
+    if (!id || !name || !src || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, name, src });
+  }
+  return out.length ? out : undefined;
+}
 
 /** Visual fields only (used for the base config and for every per-design template). */
 function sanitizeTemplate(c: Record<string, unknown>) {
@@ -92,6 +114,14 @@ function sanitize(c: Record<string, unknown>) {
     queue_enabled: typeof c.queue_enabled === "boolean" ? c.queue_enabled : undefined,
     queue_turn_seconds: int(c.queue_turn_seconds, 15, 300),
     blessing_font: oneOf(c.blessing_font, BLESSING_FONTS),
+    logo_text: typeof c.logo_text === "string" && c.logo_text.trim() ? c.logo_text.trim().slice(0, 40) : undefined,
+    chroma_enabled: typeof c.chroma_enabled === "boolean" ? c.chroma_enabled : undefined,
+    chroma_key_color: color(c.chroma_key_color),
+    chroma_similarity: unit(c.chroma_similarity),
+    chroma_smoothness: unit(c.chroma_smoothness),
+    chroma_spill: unit(c.chroma_spill),
+    realism: unit(c.realism),
+    backdrops: sanitizeBackdrops(c.backdrops),
   };
   if (Array.isArray(c.enabled_layouts)) {
     const en = Array.from(new Set(c.enabled_layouts.filter(isLayout)));

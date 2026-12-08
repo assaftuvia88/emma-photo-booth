@@ -171,16 +171,16 @@ export default function AlbumPage() {
   return (
     <main className="event-theme event-glow min-h-dvh overflow-x-hidden">
       <header className="px-4 pb-3 pt-[max(1.25rem,env(safe-area-inset-top))] text-center">
-        <h1 className="text-[clamp(1.7rem,4.2vw,2.8rem)] font-black leading-tight" style={{ color: "var(--text)" }}>{config?.event_title ?? "האלבום"}</h1>
+        <h1 className="text-[clamp(1.7rem,4.2vw,2.8rem)] font-black leading-tight" style={{ color: "var(--page-text, var(--text))" }}>{config?.event_title ?? "האלבום"}</h1>
         <div className="mt-2 flex flex-wrap items-center justify-center gap-3 text-sm">
-          <span className="flex items-center gap-2 rounded-full px-3 py-1.5 font-semibold" style={{ background: "color-mix(in srgb, var(--banner) 80%, transparent)", color: "var(--ink)" }}>
+          <span className="on-banner flex items-center gap-2 rounded-full px-3 py-1.5 font-semibold" style={{ background: "color-mix(in srgb, var(--banner) 80%, transparent)", color: "var(--ink)" }}>
             <span className="relative flex size-2.5">
               <span className="absolute inline-flex size-full animate-ping rounded-full bg-rose-500 opacity-60" />
               <span className="relative inline-flex size-2.5 rounded-full bg-rose-500" />
             </span>
             {n} רגעים · מתעדכן בזמן אמת
           </span>
-          <div className="flex rounded-full p-1" style={{ background: "var(--banner)", boxShadow: "inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent)" }}>
+          <div className="on-banner flex rounded-full p-1" style={{ background: "var(--banner)", boxShadow: "inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent)" }}>
             {([["book", "ספר", BookOpen], ["grid", "גלריה", LayoutGrid]] as const).map(([k, l, Icon]) => (
               <button key={k} onClick={() => setView(k)} aria-pressed={view === k} className="flex min-h-9 items-center gap-1.5 rounded-full px-4 font-bold transition"
                 style={view === k ? { background: "var(--accent)", color: "#fff" } : { color: "var(--ink)" }}>

@@ -501,3 +501,34 @@ store, image hosting CDN changes.
 - **Flow:** phone `/queue` polls `queue_status` every 2.5 s and on Realtime changes → on `active` the phone becomes the shutter → `queue_claim` → the booth sees the row switch to `shooting` (Realtime + 4 s heartbeat `queue_tick`) and runs `runSession(layout, entryId)` → after the insert the booth calls `queue_finish` → the phone navigates to `/p/<session_id>`.
 - **Booth UI:** while someone holds or waits for a turn, the iPad start button/picker is replaced by the turn card + join QR; with an empty line, walk-ups can tap as usual. Clicker and `/remote` remain operator overrides.
 - **Admin:** settings in the design tab; `QueuePanel` (live list) + `POST /api/admin/queue {pin, action: skip|clear}` (service role).
+
+## 11. Circus edition: green screen, backdrops, phone-led flow
+
+- **Schema §8**:
+  - `booth_config` gains:
+    - `logo_text`
+    - `chroma_enabled`, `chroma_key_color`, `chroma_similarity`, `chroma_smoothness`, `chroma_spill`
+    - `realism`
+    - `backdrops` (jsonb `[{id,name,src}]`, `src` = `builtin:<key>` or a `booth-media/backdrops/` URL)
+  - `frame_style` adds `marquee`.
+  - `booth_queue` gains `backdrop_id` and `pending_message`.
+- **Queue RPCs**:
+  - `queue_join(name, layout, backdrop)` and `queue_update(token, layout?, backdrop?, message?)` (waiting/active only).
+  - `queue_status` returns the choices.
+  - `queue_claim` keeps the stored layout.
+  - `queue_finish` copies `pending_message` into `photo_sessions.guest_message`.
+- **`lib/chroma.ts` `ChromaKeyer`**:
+  - WebGL1 YCbCr keyer with matte choke and spill suppression.
+  - Realism pass: backdrop defocus, foreground colour match to the backdrop average, light wrap, S‑curve, vignette, grain.
+  - The same class renders the live preview and the full‑resolution capture.
+  - `mirrorVideo` mirrors only the camera, so the preview behaves like a mirror while backdrop text stays readable. The capture is never mirrored.
+- **`lib/backdrops.ts`**: procedural 1920×1080 painters for the built‑ins, cached per `src`+logo. Uploaded backdrops load with CORS.
+- **UI**:
+  - `components/circus/*`: logo and the tablet screensaver.
+  - `/queue`: wizard → waiting (changeable choices and blessing) → big round shutter → synced instruction/countdown → redirect to `/p/[id]`.
+  - `/booth`: the per-shot instruction stage, then the countdown stage. The QR for joining the queue is printed only (`/queue/poster`).
+- **Theme legibility**: `useThemeVars` sets `--page-text` / `--ink-base`. These are the readable colours on `bg_color`, chosen by WCAG contrast. Banner‑coloured surfaces (`.glass`, `.btn-ghost`, `.on-banner`) switch back to `text_color`.
+- **Admin**:
+  - The "מסך ירוק ורקעים" tab saves only the chroma and backdrop fields. The design tab never overwrites them.
+  - `/api/admin/upload kind=backdrop` writes to `backdrops/`.
+  - `/api/admin/config` validates all new fields.

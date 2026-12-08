@@ -1,6 +1,6 @@
 export type LayoutMode = "single" | "polaroid" | "strip_3" | "collage_2x2";
 export type AspectRatio = "3:2" | "2:3" | "4:5" | "1:1" | "9:16";
-export type FrameStyle = "none" | "clean_border" | "double_gold" | "confetti" | "custom_png";
+export type FrameStyle = "none" | "clean_border" | "double_gold" | "confetti" | "custom_png" | "marquee";
 export type FontFamily = "Heebo" | "Rubik" | "Varela Round" | "Secular One";
 
 export interface BoothConfig {
@@ -23,6 +23,17 @@ export interface BoothConfig {
   prompts: string[];
   /** the birthday child's name — used in the idle animation, blessings and copy */
   celebrant_name: string;
+  /** brand mark shown on the screensaver, phone and poster (e.g. "Emma's Circus") */
+  logo_text: string;
+  /** green screen: replace the key colour with the guest's chosen backdrop */
+  chroma_enabled: boolean;
+  chroma_key_color: string;
+  chroma_similarity: number;
+  chroma_smoothness: number;
+  chroma_spill: number;
+  /** 0..1 strength of the "real photo" layer: light wrap, colour match, depth, grade, grain */
+  realism: number;
+  backdrops: Backdrop[];
   countdown_seconds: number;
   auto_reset_seconds: number;
   enable_gif: boolean;
@@ -156,6 +167,14 @@ export const DEFAULT_CONFIG: BoothConfig = {
   corner_radius: 16,
   prompts: DEFAULT_PROMPTS,
   celebrant_name: "אמה",
+  logo_text: "Emma's Circus",
+  chroma_enabled: false,
+  chroma_key_color: "#00B140",
+  chroma_similarity: 0.3,
+  chroma_smoothness: 0.1,
+  chroma_spill: 0.65,
+  realism: 0.6,
+  backdrops: [],
   countdown_seconds: 3,
   auto_reset_seconds: 25,
   enable_gif: true,
@@ -200,6 +219,7 @@ export const ASPECT_OPTIONS: { value: AspectRatio; label: string }[] = [
 ];
 
 export const FRAME_OPTIONS: { value: FrameStyle; label: string }[] = [
+  { value: "marquee", label: "נורות קרקס" },
   { value: "none", label: "ללא" },
   { value: "clean_border", label: "מסגרת נקייה" },
   { value: "double_gold", label: "זהב כפול" },
@@ -212,13 +232,48 @@ export const FONT_OPTIONS: FontFamily[] = ["Heebo", "Rubik", "Varela Round", "Se
 /** Fonts that ship a real bold weight (others render at 400 to avoid faux-bold). */
 export const BOLD_FONTS: FontFamily[] = ["Heebo", "Rubik"];
 
+/** A backdrop guests can choose for the green screen. `src` is "builtin:<key>" (drawn in code) or an https image URL. */
+export interface Backdrop { id: string; name: string; src: string }
+
+export const BUILTIN_BACKDROPS = ["bigtop", "curtain", "nightfair", "spotlight", "poster"] as const;
+export type BuiltinBackdrop = (typeof BUILTIN_BACKDROPS)[number];
+
+export const DEFAULT_BACKDROPS: Backdrop[] = [
+  { id: "bigtop", name: "בתוך האוהל הגדול", src: "builtin:bigtop" },
+  { id: "curtain", name: "הבמה עם הווילון", src: "builtin:curtain" },
+  { id: "nightfair", name: "יריד בלילה", src: "builtin:nightfair" },
+  { id: "spotlight", name: "זרקורים בזירה", src: "builtin:spotlight" },
+  { id: "poster", name: "פוסטר קרקס וינטג׳", src: "builtin:poster" },
+];
+
 export interface Preset {
   name: string;
   emoji: string;
   values: Partial<BoothConfig>;
 }
 
+/** The circus palette used by the circus presets and the live event. */
+export const CIRCUS = { bg: "#FFF4E0", accent: "#C8102E", banner: "#FFF9EE", text: "#7A0A1C", gold: "#E8B53A" };
+
 export const PRESETS: Preset[] = [
+  {
+    name: "קרקס · קולאז' עם נורות",
+    emoji: "🎪",
+    values: {
+      layout_mode: "collage_2x2", aspect_ratio: "3:2", frame_style: "marquee",
+      bg_color: "#7A0A1C", accent_color: "#E8B53A", banner_bg_color: "#FFF4E0", text_color: "#7A0A1C",
+      font_family: "Secular One", font_size: 60, border_width: 56, photo_gap: 20, corner_radius: 10,
+    },
+  },
+  {
+    name: "קרקס · פולארויד",
+    emoji: "🎟️",
+    values: {
+      layout_mode: "polaroid", aspect_ratio: "4:5", frame_style: "clean_border",
+      bg_color: "#FFF4E0", accent_color: "#C8102E", banner_bg_color: "#FFF4E0", text_color: "#7A0A1C",
+      font_family: "Secular One", font_size: 58, border_width: 60, photo_gap: 20, corner_radius: 6,
+    },
+  },
   {
     name: "קולאז' 4 תמונות 10×15",
     emoji: "🖼️",
@@ -265,6 +320,9 @@ export function normalizeConfig(raw: Partial<BoothConfig> | null | undefined): B
   const p = Array.isArray(c.prompts) ? c.prompts.map((x) => String(x ?? "").trim()).filter(Boolean) : [];
   c.prompts = p.length ? p : DEFAULT_PROMPTS;
   c.celebrant_name = (typeof c.celebrant_name === "string" && c.celebrant_name.trim()) || "אמה";
+  c.logo_text = (typeof c.logo_text === "string" && c.logo_text.trim()) || "Emma's Circus";
+  const bd = Array.isArray(c.backdrops) ? c.backdrops.filter((b) => b && typeof b.id === "string" && typeof b.src === "string") : [];
+  c.backdrops = bd.length ? bd : DEFAULT_BACKDROPS;
   const en = Array.isArray(c.enabled_layouts) ? c.enabled_layouts.filter(isLayout) : [];
   c.enabled_layouts = en.length ? Array.from(new Set(en)) : [isLayout(c.layout_mode) ? c.layout_mode : "collage_2x2"];
   c.layout_templates = c.layout_templates && typeof c.layout_templates === "object" ? c.layout_templates : {};

@@ -1,14 +1,15 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { BookOpen, Images, Loader2, LogOut, Palette, Camera } from "lucide-react";
+import { BookOpen, Images, Loader2, LogOut, Palette, Camera, Wand2 } from "lucide-react";
 import PinGate from "@/components/PinGate";
 import DesignTab from "@/components/admin/DesignTab";
 import GalleryTab from "@/components/admin/GalleryTab";
 import CoverTab from "@/components/admin/CoverTab";
+import GreenScreenTab from "@/components/admin/GreenScreenTab";
 import { useBoothConfig } from "@/lib/hooks";
 
-type Tab = "design" | "cover" | "gallery";
+type Tab = "design" | "greenscreen" | "cover" | "gallery";
 
 function Dashboard({ pin, logout }: { pin: string; logout: () => void }) {
   const [tab, setTab] = useState<Tab>("design");
@@ -22,6 +23,7 @@ function Dashboard({ pin, logout }: { pin: string; logout: () => void }) {
           <nav className="mr-4 flex gap-1 rounded-xl bg-slate-100 p-1">
             {([
               ["design", "עיצוב ותבנית", Palette],
+              ["greenscreen", "מסך ירוק ורקעים", Wand2],
               ["cover", "כריכת האלבום", BookOpen],
               ["gallery", "ניהול תמונות ואלבום", Images],
             ] as const).map(([k, label, Icon]) => (
@@ -47,6 +49,8 @@ function Dashboard({ pin, logout }: { pin: string; logout: () => void }) {
           <div className="flex justify-center py-24"><Loader2 className="size-8 animate-spin text-violet-500" /></div>
         ) : tab === "design" ? (
           <DesignTab pin={pin} saved={config} />
+        ) : tab === "greenscreen" ? (
+          <GreenScreenTab pin={pin} saved={config} />
         ) : (
           <CoverTab pin={pin} saved={config} />
         )}

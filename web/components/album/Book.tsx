@@ -196,7 +196,7 @@ export default function Book({ pages, controlsColor = "currentColor", reserveTop
       </div>
 
       {/* controls (visual order matches RTL reading) */}
-      <div className="flex items-center gap-1.5 rounded-full p-1.5 shadow-[0_10px_30px_-14px_rgba(0,0,0,.45)]"
+      <div className="on-banner flex items-center gap-1.5 rounded-full p-1.5 shadow-[0_10px_30px_-14px_rgba(0,0,0,.45)]"
         style={{ color: controlsColor, background: "color-mix(in srgb, var(--banner, #fff) 88%, transparent)", border: "1px solid color-mix(in srgb, var(--accent, #999) 30%, transparent)" }}>
         <button onClick={() => jump(K)} disabled={pos === K} className="rounded-full p-2.5 transition hover:bg-black/5 disabled:opacity-25" title="לסוף — התמונות האחרונות" aria-label="לסוף — התמונות האחרונות"><ChevronsLeft className="size-5" /></button>
         <button onClick={() => turn(1)} disabled={pos === K} className="rounded-full p-3 text-white shadow-md transition active:scale-95 disabled:opacity-30 disabled:shadow-none" style={{ background: "var(--accent, #888)" }} title="הבא" aria-label="הבא"><ChevronLeft className="size-6" /></button>
