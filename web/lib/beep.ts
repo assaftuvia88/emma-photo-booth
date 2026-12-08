@@ -7,7 +7,7 @@ export function unlockAudio() {
       const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       ctx = new AC();
     }
-    if (ctx.state === "suspended") ctx.resume();
+    if (ctx.state !== "running") ctx.resume().catch(() => {});
     // play a silent blip so iOS fully unlocks output
     const o = ctx.createOscillator(), g = ctx.createGain();
     g.gain.value = 0; o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.01);
@@ -16,7 +16,8 @@ export function unlockAudio() {
 
 export function beep(freq = 880, ms = 140, volume = 0.25) {
   if (!ctx) return;
-  if (ctx.state === "suspended") ctx.resume();
+  // iOS reports "interrupted" (not "suspended") after a call, Siri or backgrounding the tab
+  if (ctx.state !== "running") ctx.resume().catch(() => {});
   const t = ctx.currentTime;
   const o = ctx.createOscillator(), g = ctx.createGain();
   o.type = "sine";

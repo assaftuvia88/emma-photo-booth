@@ -35,17 +35,18 @@ export default function QueuePosterPage() {
         </div>
 
         <div className="relative space-y-4">
-          <p className="text-[clamp(1.5rem,4.5vw,2.3rem)] font-black" style={{ textShadow: "0 3px 10px rgb(0 0 0 / .4)" }}>📸 סרקו ונכנסים לתור!</p>
+          <p className="text-[clamp(1.5rem,4.5vw,2.3rem)] font-black" style={{ textShadow: "0 3px 10px rgb(0 0 0 / .4)" }}>📸 סרקו והיכנסו לתור!</p>
           <div className="mx-auto w-fit rounded-[1.6rem] bg-white p-5 shadow-2xl" style={{ boxShadow: `0 0 0 8px ${C.gold}, 0 25px 50px -12px rgb(0 0 0 / .6)` }}>
             <QRCodeSVG value={url} size={300} level="M" marginSize={1} />
           </div>
         </div>
 
-        <ol className="relative space-y-1.5 rounded-2xl bg-black/35 px-6 py-4 text-right text-[clamp(1rem,2.6vw,1.3rem)] font-bold leading-snug">
-          <li>1. נרשמים ובוחרים סוג תמונה ורקע קרקסי 🎪</li>
-          <li>2. מחכים בתור (ואפשר לכתוב ברכה ל{config?.celebrant_name ?? "אמה"})</li>
-          <li>3. כשמגיע התור, לוחצים על הכפתור הגדול בטלפון</li>
-          <li>4. התמונה נפתחת אצלכם בטלפון ✨</li>
+        <ol className="relative space-y-1 rounded-2xl bg-black/35 px-6 py-3.5 text-right text-[clamp(1rem,2.6vw,1.3rem)] font-bold leading-snug">
+          <li>1. מכוונים את מצלמת הטלפון לקוד 📱</li>
+          <li>2. כותבים שם, בוחרים תמונה ורקע קרקסי 🎪</li>
+          <li>3. מחכים בתור (ואפשר לכתוב ברכה ל{config?.celebrant_name ?? "אמה"})</li>
+          <li>4. כשמגיע התור, לוחצים &quot;צלמו!&quot; בטלפון</li>
+          <li>5. התמונה נפתחת אצלכם בטלפון ✨</li>
         </ol>
         <p className="relative text-xs opacity-70" dir="ltr">{url}</p>
       </div>

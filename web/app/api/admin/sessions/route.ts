@@ -1,5 +1,5 @@
 import { BUCKET } from "@/lib/supabase";
-import { checkPin, json, supabaseAdmin } from "@/lib/supabaseAdmin";
+import { checkPin, errorResponse, json, supabaseAdmin } from "@/lib/supabaseAdmin";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +18,7 @@ export async function PUT(req: Request) {
     if (error) return json({ error: error.message }, 400);
     return json({ sessions: data });
   } catch (e) {
-    return json({ error: (e as Error).message }, 500);
+    return errorResponse(e);
   }
 }
 
@@ -44,6 +44,6 @@ export async function DELETE(req: Request) {
     if (error) return json({ error: error.message }, 400);
     return json({ ok: true });
   } catch (e) {
-    return json({ error: (e as Error).message }, 500);
+    return errorResponse(e);
   }
 }

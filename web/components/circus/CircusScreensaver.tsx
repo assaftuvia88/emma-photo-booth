@@ -61,10 +61,10 @@ export default function CircusScreensaver({ logo, name, hint, compact = false }:
         <div className="animate-bob">
           <CircusLogo text={logo} size={compact ? "min(9vw, 11vh)" : "min(13vw, 17vh)"} tagline="✦ ברוכים הבאים לקרקס ✦" />
         </div>
-        <p className="text-[clamp(1.4rem,3.4vh,2.4rem)] font-black" style={{ color: "#fff4e0", fontFamily: '"Suez One", "Secular One", sans-serif', textShadow: "0 3px 12px rgba(0,0,0,.6)" }}>
+        <p className="text-[clamp(1.6rem,4.2vh,2.8rem)] font-black" style={{ color: "#fff4e0", fontFamily: '"Suez One", "Secular One", sans-serif', textShadow: "0 3px 12px rgba(0,0,0,.6)" }}>
           🎂 יום הולדת שמח {name}! 🎂
         </p>
-        {!compact && <p className="animate-breathe rounded-full px-[1.4em] py-[0.45em] text-[clamp(1.1rem,2.6vh,1.9rem)] font-black"
+        {!compact && <p className="animate-breathe rounded-full px-[1.4em] py-[0.45em] text-[clamp(1.5rem,4vh,2.6rem)] font-black"
           style={{ background: "rgba(255,244,224,.92)", color: "#7a0a1c", boxShadow: "0 10px 30px -8px rgba(0,0,0,.6)" }}>
           {hint}
         </p>}

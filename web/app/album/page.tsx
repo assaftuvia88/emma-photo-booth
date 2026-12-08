@@ -178,11 +178,11 @@ export default function AlbumPage() {
               <span className="absolute inline-flex size-full animate-ping rounded-full bg-rose-500 opacity-60" />
               <span className="relative inline-flex size-2.5 rounded-full bg-rose-500" />
             </span>
-            {n} רגעים · מתעדכן בזמן אמת
+            {n === 0 ? "עוד אין תמונות" : n === 1 ? "רגע אחד" : `${n} רגעים`} · מתעדכן בזמן אמת
           </span>
           <div className="on-banner flex rounded-full p-1" style={{ background: "var(--banner)", boxShadow: "inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent)" }}>
             {([["book", "ספר", BookOpen], ["grid", "גלריה", LayoutGrid]] as const).map(([k, l, Icon]) => (
-              <button key={k} onClick={() => setView(k)} aria-pressed={view === k} className="flex min-h-9 items-center gap-1.5 rounded-full px-4 font-bold transition"
+              <button key={k} onClick={() => setView(k)} aria-pressed={view === k} className="flex min-h-11 items-center gap-1.5 rounded-full px-4 font-bold transition"
                 style={view === k ? { background: "var(--accent)", color: "#fff" } : { color: "var(--ink)" }}>
                 <Icon className="size-4" /> {l}
               </button>
@@ -209,8 +209,8 @@ export default function AlbumPage() {
                 <p className="flex-1 text-lg leading-snug text-stone-700" style={{ fontFamily: `"${config.blessing_font}", cursive` }}>
                   {s.guest_message && !s.blessing_image_url ? s.guest_message : ""}
                 </p>
-                <button onClick={() => dl(s)} className="shrink-0 rounded-full p-2" style={{ background: "var(--accent)", color: "#fff" }} aria-label="הורדה">
-                  {busy === s.id ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
+                <button onClick={() => dl(s)} className="shrink-0 rounded-full p-3" style={{ background: "var(--accent)", color: "#fff" }} aria-label="הורדה">
+                  {busy === s.id ? <Loader2 className="size-5 animate-spin" /> : <Download className="size-5" />}
                 </button>
               </figcaption>
             </figure>
@@ -219,11 +219,11 @@ export default function AlbumPage() {
       )}
 
       {cur && (
-        <div className="fixed inset-0 z-50 flex flex-col bg-black/95 text-white" onClick={() => setOpen(null)}>
+        <div role="dialog" aria-modal="true" aria-label="תמונה מוגדלת" className="fixed inset-0 z-50 flex flex-col bg-black/95 text-white" onClick={() => setOpen(null)}>
           <div className="flex items-center justify-between p-3" onClick={(e) => e.stopPropagation()}>
-            <button onClick={() => setOpen(null)} className="rounded-full p-2 hover:bg-white/10" aria-label="סגירה"><X className="size-7" /></button>
-            <span className="text-sm opacity-60">{(open ?? 0) + 1} / {n}</span>
-            <button onClick={() => dl(cur)} className="btn btn-accent px-4 py-2 text-sm">
+            <button onClick={() => setOpen(null)} className="rounded-full p-2.5 hover:bg-white/10" aria-label="סגירה"><X className="size-7" /></button>
+            <span className="text-sm opacity-75" dir="ltr">{(open ?? 0) + 1} / {n}</span>
+            <button onClick={() => dl(cur)} className="btn btn-accent min-h-11 px-4 text-sm">
               {busy === cur.id ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />} הורדה
             </button>
           </div>

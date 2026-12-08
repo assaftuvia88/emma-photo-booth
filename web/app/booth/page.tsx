@@ -14,8 +14,8 @@ import { makeGif } from "@/lib/gif";
 import { beep, shutter, unlockAudio } from "@/lib/beep";
 import { useBoothConfig, useThemeVars } from "@/lib/hooks";
 import { BUCKET, supabase } from "@/lib/supabase";
-import { BoothPhase, BoothStatus, EV_STATUS, EV_TRIGGER, REMOTE_CHANNEL } from "@/lib/remote";
-import { finishTurn, QUEUE_COLUMNS, QueueRow, tickQueue } from "@/lib/queue";
+import { BoothPhase, BoothStatus, EV_QUEUE_POKE, EV_STATUS, EV_TRIGGER, REMOTE_CHANNEL } from "@/lib/remote";
+import { fetchShootingMessage, finishTurn, QUEUE_COLUMNS, QueueRow, tickQueue } from "@/lib/queue";
 
 /** Keys sent by Bluetooth presentation clickers / page-turner remotes. */
 const TRIGGER_KEYS = new Set(["Enter", " ", "Spacebar", "ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown", "PageDown", "PageUp"]);
@@ -52,6 +52,10 @@ interface Pending {
   layout: LayoutMode;
   template: Partial<BoothConfig>;
   queueEntryId: string | null; // the queue turn this session belongs to (guest pressed on their phone)
+  /** raws + GIF are encoded after the result is on screen; upload() waits for this before saving the row */
+  encoded: Promise<void>;
+  /** one upload per storage path, shared across retries and the early final.jpg upload */
+  inflight: Map<string, Promise<string>>;
 }
 
 export default function BoothPage() {
@@ -84,6 +88,8 @@ export default function BoothPage() {
   const previewRef = useRef<HTMLCanvasElement>(null);           // green-screen live preview
   const previewKeyer = useRef<ChromaKeyer | null>(null);
   const captureKeyer = useRef<ChromaKeyer | null>(null);
+  const stageRef = useRef<"instruction" | "countdown">("instruction");
+  const queueReloadRef = useRef<(() => void) | null>(null);   // re-reads the queue (used by the phone's poke)
 
   // Mirror the latest committed state into refs for the async session loop and the window/Broadcast handlers.
   // Done in a layout effect (right after commit, before any later event) instead of during render.
@@ -91,10 +97,13 @@ export default function BoothPage() {
     choiceRef.current = choice;
     configRef.current = config;
     phaseRef.current = phase;
+    stageRef.current = stage;
   });
 
   // set (not just cleared) here so React Strict Mode's mount → unmount → mount in dev leaves it true
   useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; }; }, []);
+  // free the off-screen full-resolution GL context when leaving the booth (iOS caps live WebGL contexts)
+  useEffect(() => () => { captureKeyer.current?.dispose(); captureKeyer.current = null; }, []);
 
   // ---------- preload overlay PNG + fonts whenever the design changes ----------
   useEffect(() => {
@@ -172,8 +181,8 @@ export default function BoothPage() {
     if (!v || !v.videoWidth) return null;
     const w = v.videoWidth, h = v.videoHeight;
     if (keyed) {
-      keyed.keyer.render(v, w, h);
-      return keyed.keyer.snapshot();
+      if (keyed.keyer.render(v, w, h)) return keyed.keyer.snapshot();
+      console.warn("chroma: GPU context lost, capturing the raw frame"); // never lose the shot
     }
     const c = document.createElement("canvas");
     c.width = w; c.height = h;
@@ -189,19 +198,32 @@ export default function BoothPage() {
     if (!p) return;
     const sb = supabase();
     const store = sb.storage.from(BUCKET);
-    const put = async (path: string, blob: Blob) => {
+    const putOnce = async (path: string, blob: Blob) => {
       const { error } = await store.upload(path, blob, { contentType: blob.type, cacheControl: "31536000", upsert: false });
       const status = (error as { statusCode?: string } | null)?.statusCode;
       if (error && status !== "409" && !/exist/i.test(error.message)) throw error;
       return store.getPublicUrl(path).data.publicUrl;
+    };
+    // an upload that already succeeded (or is still running) is never sent twice; a failed one is retried
+    const put = (path: string, blob: Blob) => {
+      const hit = p.inflight.get(path);
+      if (hit) return hit;
+      const pr = putOnce(path, blob);
+      p.inflight.set(path, pr);
+      pr.catch(() => { if (p.inflight.get(path) === pr) p.inflight.delete(path); });
+      return pr;
     };
 
     setResult((r) => (r ? { ...r, status: "uploading", error: undefined } : r));
     for (let attempt = 1; attempt <= 5; attempt++) {
       try {
         const dir = `sessions/${p.id}`;
+        // the final photo goes up while the raws/GIF are still being encoded
+        const finalUp = put(`${dir}/final.jpg`, p.finalBlob);
+        finalUp.catch(() => {}); // awaited below; avoid an "unhandled rejection" while we wait for encoding
+        await p.encoded;
         const [finalUrl, gifUrl, ...rawUrls] = await Promise.all([
-          put(`${dir}/final.jpg`, p.finalBlob),
+          finalUp,
           p.gifBlob ? put(`${dir}/anim.gif`, p.gifBlob) : Promise.resolve(null),
           ...p.rawBlobs.map((b, i) => put(`${dir}/raw_${i + 1}.jpg`, b)),
         ]);
@@ -302,25 +324,30 @@ export default function BoothPage() {
       // a blessing written in the queue is written straight onto a polaroid
       const blessing = cfg.layout_mode === "polaroid" ? opts.message ?? null : null;
       const finalCanvas = await renderFinal(cfg, caps, overlay, { blessing });
-      const finalBlob = await canvasToBlob(finalCanvas, "image/jpeg", 0.92);
-
-      const rawBlobs: Blob[] = [];
-      for (const c of caps) {
-        const k = Math.min(1, RAW_MAX_EDGE / Math.max(c.w, c.h));
-        let src = c.el as HTMLCanvasElement;
-        if (k < 1) {
-          src = document.createElement("canvas");
-          src.width = Math.round(c.w * k); src.height = Math.round(c.h * k);
-          src.getContext("2d")!.drawImage(c.el, 0, 0, src.width, src.height);
-        }
-        rawBlobs.push(await canvasToBlob(src, "image/jpeg", 0.88));
-      }
-      const gifBlob = cfg.enable_gif && caps.length > 1 ? await makeGif(caps).catch(() => null) : null;
+      const finalBlob = await canvasToBlob(finalCanvas, "image/jpeg", 0.9);
+      finalCanvas.width = finalCanvas.height = 0; // release the big canvas now (iOS canvas memory budget)
 
       const id = newSessionId();
       // snapshot of the design, so the guest page can re-render a polaroid with a blessing later
       const template = { ...pickTemplate(cfg), layout_mode: layout, event_title: cfg.event_title, event_subtitle: cfg.event_subtitle, blessing_font: cfg.blessing_font };
-      pendingRef.current = { id, finalBlob, gifBlob, rawBlobs, layout, template, queueEntryId };
+      const pending: Pending = { id, finalBlob, gifBlob: null, rawBlobs: [], layout, template, queueEntryId, encoded: Promise.resolve(), inflight: new Map() };
+      // the photo is on screen (and final.jpg uploading) right away; raws + GIF are encoded meanwhile
+      pending.encoded = (async () => {
+        await sleep(0);
+        for (const c of caps) {
+          const k = Math.min(1, RAW_MAX_EDGE / Math.max(c.w, c.h));
+          let src = c.el as HTMLCanvasElement;
+          if (k < 1) {
+            src = document.createElement("canvas");
+            src.width = Math.round(c.w * k); src.height = Math.round(c.h * k);
+            src.getContext("2d")!.drawImage(c.el, 0, 0, src.width, src.height);
+          }
+          pending.rawBlobs.push(await canvasToBlob(src, "image/jpeg", 0.85));
+          await sleep(0); // let the done screen animate between encodes
+        }
+        pending.gifBlob = cfg.enable_gif && caps.length > 1 ? await makeGif(caps).catch(() => null) : null;
+      })().catch((e) => console.warn("encoding raws/GIF failed; saving the final photo only", e));
+      pendingRef.current = pending;
       setResult({ id, layout, template: cfg, shots: caps, localUrl: URL.createObjectURL(finalBlob), finalUrl: null, status: "uploading" });
       setPhase("done");
       upload();
@@ -378,6 +405,8 @@ export default function BoothPage() {
         const l = (payload as { layout?: string } | undefined)?.layout;
         onRemoteTrigger(isLayout(l) ? l : undefined);
       })
+      // a guest just pressed the shutter on their phone: re-read the queue now (the DB row is the authority)
+      .on("broadcast", { event: EV_QUEUE_POKE }, () => queueReloadRef.current?.())
       .subscribe();
     chanRef.current = ch;
     return () => { chanRef.current = null; sb.removeChannel(ch); };
@@ -392,27 +421,41 @@ export default function BoothPage() {
   const onQueueShoot = useEffectEvent(async (row: QueueRow) => {
     if (handledRef.current.has(row.id)) return;
     handledRef.current.add(row.id);
-    const started = await runSession(row.layout_mode ?? undefined, row.id, { backdropId: row.backdrop_id, message: row.pending_message });
+    // the guest's blessing draft is private: readable only while their own turn is shooting
+    const message = row.pending_message ?? await fetchShootingMessage(row.id);
+    const started = await runSession(row.layout_mode ?? undefined, row.id, { backdropId: row.backdrop_id, message });
     if (!started) handledRef.current.delete(row.id); // booth busy → picked up again on the next refresh
   });
   useEffect(() => {
     if (!queueOn) return;
     const sb = supabase();
     let alive = true;
+    // bursts of Realtime events / pokes collapse into one in-flight read plus at most one follow-up
+    let loading = false, again = false;
     const load = async () => {
-      const { data } = await sb.from("booth_queue").select(QUEUE_COLUMNS)
-        .in("status", ["waiting", "active", "shooting"]).order("created_at", { ascending: true });
-      if (!alive || !data) return;
-      const rows = data as QueueRow[];
-      const current = rows.find((r) => r.status === "active" || r.status === "shooting") ?? null;
-      setQueueActive(current);
-      setQueueWaiting(rows.filter((r) => r.status === "waiting").length);
-      if (current?.status === "shooting") onQueueShoot(current);
+      if (loading) { again = true; return; }
+      loading = true;
+      try {
+        do {
+          again = false;
+          const { data } = await sb.from("booth_queue").select(QUEUE_COLUMNS)
+            .in("status", ["waiting", "active", "shooting"]).order("created_at", { ascending: true });
+          if (!alive || !data) return;
+          const rows = data as QueueRow[];
+          const current = rows.find((r) => r.status === "active" || r.status === "shooting") ?? null;
+          setQueueActive((prev) => (prev && current && JSON.stringify(prev) === JSON.stringify(current) ? prev : current));
+          setQueueWaiting(rows.filter((r) => r.status === "waiting").length);
+          if (current?.status === "shooting") onQueueShoot(current);
+        } while (again && alive);
+      } finally { loading = false; }
     };
+    queueReloadRef.current = () => { load(); };
     const beat = () => tickQueue().catch(() => {}).then(load);
     beat();
     const t = setInterval(beat, 4000);
-    const c = setInterval(() => setClock(Date.now()), 1000);
+    // back from sleep / background: catch up immediately instead of waiting for the next beat
+    const onVis = () => document.visibilityState === "visible" && beat();
+    document.addEventListener("visibilitychange", onVis);
     const ch = sb.channel("booth-queue")
       .on("postgres_changes", { event: "*", schema: "public", table: "booth_queue" }, (p) => {
         const row = p.new as QueueRow | undefined;
@@ -420,8 +463,20 @@ export default function BoothPage() {
         load();
       })
       .subscribe((st) => st === "SUBSCRIBED" && load());
-    return () => { alive = false; clearInterval(t); clearInterval(c); sb.removeChannel(ch); };
+    return () => {
+      alive = false; clearInterval(t); queueReloadRef.current = null;
+      document.removeEventListener("visibilitychange", onVis); sb.removeChannel(ch);
+    };
   }, [queueOn]);
+  // the 1 s clock re-renders the whole page: run it only while a turn timer is on screen
+  const turnTicking = queueActive?.status === "active" && !!queueActive.turn_expires_at;
+  useEffect(() => {
+    if (!turnTicking) return;
+    const tick = () => setClock(Date.now());
+    tick();
+    const c = setInterval(tick, 1000);
+    return () => clearInterval(c);
+  }, [turnTicking]);
   const turnLeft = queueActive?.status === "active" && queueActive.turn_expires_at && clock
     ? Math.max(0, Math.ceil((new Date(queueActive.turn_expires_at).getTime() - clock) / 1000)) : null;
 
@@ -439,17 +494,40 @@ export default function BoothPage() {
     k.mirrorVideo = true; // guests see themselves like a mirror; the circus sign stays readable
     k.setParams({ keyColor: cfg.chroma_key_color, similarity: cfg.chroma_similarity, smoothness: cfg.chroma_smoothness, spill: cfg.chroma_spill, realism: cfg.realism });
     const bd = findBackdrop(cfg.backdrops, previewBackdropId);
-    if (bd) backdropImage(bd, cfg.logo_text).then((img) => alive && k.setBackdrop(img)).catch(() => {});
-    const loop = () => {
-      const v = videoRef.current;
-      if (v && v.videoWidth && v.readyState >= 2) {
-        const scale = Math.min(1, 1280 / v.videoWidth); // preview at ≤1280px wide keeps the iPad cool
-        k.render(v, v.videoWidth, v.videoHeight, Math.round(v.videoWidth * scale), Math.round(v.videoHeight * scale));
-      }
+    if (bd) backdropImage(bd, cfg.logo_text).then((img) => {
+      if (!alive) return;
+      k.setBackdrop(img);
+      // warm the full-resolution capture keyer now (GL context, shader compile, backdrop upload),
+      // so pressing the shutter on the phone starts the session without a stall
+      try {
+        captureKeyer.current ??= new ChromaKeyer();
+        captureKeyer.current.setBackdrop(img);
+      } catch { /* runSession retries and falls back */ }
+    }).catch(() => {});
+
+    // Render only when the camera delivered a new frame (≈30 fps), not on every 60/120 Hz display refresh:
+    // halves the texture uploads + shader work. requestVideoFrameCallback (Safari 15.4+) flags fresh frames;
+    // a 120 ms watchdog keeps rendering if it never fires (older iOS, or a video WebKit considers hidden).
+    type RVFC = HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number; cancelVideoFrameCallback?: (h: number) => void };
+    const video = videoRef.current as RVFC | null;
+    const hasRvfc = typeof video?.requestVideoFrameCallback === "function";
+    let fresh = true, vfc = 0, last = 0;
+    const onFrame = () => { fresh = true; if (alive && video) vfc = video.requestVideoFrameCallback!(onFrame); };
+    if (hasRvfc && video) vfc = video.requestVideoFrameCallback!(onFrame);
+
+    const loop = (now: number) => {
       if (alive) raf = requestAnimationFrame(loop);
+      const v = videoRef.current;
+      // behind the opaque instruction curtain nobody sees the preview: skip the GPU work
+      if (phaseRef.current === "shooting" && stageRef.current === "instruction") return;
+      if (!v || !v.videoWidth || v.readyState < 2) return;
+      if (hasRvfc && !fresh && now - last < 120) return;
+      fresh = false; last = now;
+      const scale = Math.min(1, 1280 / v.videoWidth); // preview at ≤1280px wide keeps the iPad cool
+      k.render(v, v.videoWidth, v.videoHeight, Math.round(v.videoWidth * scale), Math.round(v.videoHeight * scale));
     };
     raf = requestAnimationFrame(loop);
-    return () => { alive = false; cancelAnimationFrame(raf); };
+    return () => { alive = false; cancelAnimationFrame(raf); if (vfc) video?.cancelVideoFrameCallback?.(vfc); };
   }, [previewOn, previewBackdropId, config?.chroma_key_color, config?.chroma_similarity, config?.chroma_smoothness, config?.chroma_spill, config?.realism, config?.logo_text, config?.backdrops]);
 
   // tell the remote what the booth is doing (on change + heartbeat for late joiners)
@@ -504,7 +582,7 @@ export default function BoothPage() {
 
       {attract && (
         <CircusScreensaver logo={config.logo_text} name={config.celebrant_name} compact={!queueOn}
-          hint={queueOn ? "📸 סרקו את הקוד שבעמדה כדי להצטלם" : "📸 גשו להצטלם!"} />
+          hint={queueOn ? "📸 רוצים להצטלם? סרקו את הקוד שבשלט" : "📸 גשו להצטלם!"} />
       )}
 
       {/* top title (hidden while shooting — the tablet stays minimal — and on the attract loop, which shows the name) */}
@@ -513,7 +591,7 @@ export default function BoothPage() {
           <div className={`animate-rise relative text-center ${phase === "setup" || phase === "processing" ? "px-6 py-3" : "glass rounded-[2rem] px-[clamp(1.5rem,4vw,3rem)] py-[clamp(.6rem,1.6vh,1.1rem)]"}`}>
             <Sparkles />
             <h1 className="text-[clamp(2.3rem,5.8vw,4.8rem)] font-black leading-[1.08]"
-              style={{ color: "var(--text)", textShadow: "0 1px 0 rgb(255 255 255 / .5)" }}>{config.event_title}</h1>
+              style={{ color: "var(--page-text, var(--text))", textShadow: "0 1px 0 rgb(255 255 255 / .5)" }}>{config.event_title}</h1>
             {config.event_subtitle && (
               <p className="mt-1 text-[clamp(1.05rem,2.1vw,1.6rem)] font-semibold" style={{ color: "var(--ink)" }}>{config.event_subtitle}</p>
             )}
@@ -705,7 +783,7 @@ function Sparkles() {
 
 /** Queue mode, a guest holds the turn: their name, a big 60-second ring, and "press the button on your phone". */
 function QueueCard({ active, waiting, secondsLeft, total }: { active: QueueRow | null; waiting: number; secondsLeft: number | null; total: number }) {
-  const who = active?.name?.trim() || "האורח/ת הבא/ה";
+  const who = active?.name?.trim() || "האורחים הבאים";
   const frac = secondsLeft !== null && total > 0 ? Math.max(0, Math.min(1, secondsLeft / total)) : 1;
   return (
     <div className="flex flex-col items-center gap-[2vh]">
@@ -726,12 +804,12 @@ function QueueCard({ active, waiting, secondsLeft, total }: { active: QueueRow |
           <div className="text-start">
             <p className="text-[clamp(1.05rem,2vw,1.4rem)] font-bold" style={{ color: "var(--ink)" }}>עכשיו בזירה 🎪</p>
             <p className="text-[clamp(2.2rem,5.4vw,4rem)] font-black leading-none" style={{ color: "var(--text)" }}>{who}</p>
-            <p className="mt-1.5 text-[clamp(1.1rem,2.2vw,1.6rem)] font-bold" style={{ color: "var(--ink)" }}>לחצו על הכפתור בטלפון כשאתם מוכנים 📲</p>
+            <p className="mt-1.5 text-[clamp(1.3rem,2.7vw,2rem)] font-bold" style={{ color: "var(--ink)" }}>לחצו &quot;צלמו!&quot; בטלפון כשאתם מוכנים 📲</p>
           </div>
         </div>
       )}
       {waiting > 0 && (
-        <p className="glass rounded-full px-5 py-1.5 text-[clamp(.95rem,1.6vw,1.15rem)] font-semibold" style={{ color: "var(--ink)" }}>
+        <p className="glass rounded-full px-5 py-1.5 text-[clamp(1.1rem,2vw,1.4rem)] font-semibold" style={{ color: "var(--ink)" }}>
           {waiting === 1 ? "עוד אדם אחד ממתין בתור" : `עוד ${waiting} ממתינים בתור`}
         </p>
       )}
@@ -840,7 +918,7 @@ function DoneScreen({ config, result, onReset, onRetryUpload, minimal = false }:
       <div className="flex flex-col items-center gap-4 text-center">
         <div className="animate-rise">
           <p className="text-[clamp(1rem,1.7vw,1.25rem)] font-bold" style={{ color: "var(--ink)", opacity: .8 }}>{config.event_title}</p>
-          <h2 className="text-[clamp(2rem,4vw,3.1rem)] font-black leading-tight" style={{ color: "var(--text)" }}>התמונה מוכנה! 🎉</h2>
+          <h2 className="text-[clamp(2rem,4vw,3.1rem)] font-black leading-tight" style={{ color: "var(--page-text, var(--text))" }}>התמונה מוכנה! 🎉</h2>
         </div>
 
         <div className="animate-pop relative flex size-[264px] items-center justify-center rounded-[1.75rem] bg-white p-4"
@@ -862,8 +940,11 @@ function DoneScreen({ config, result, onReset, onRetryUpload, minimal = false }:
           )}
         </div>
         <p className="flex items-center gap-2 text-[clamp(1.4rem,2.5vw,1.9rem)] font-black" style={{ color: "var(--ink)" }}>
-          {ready ? "סרקו וקחו את התמונה 📲" : "עוד שנייה…"}
+          {!ready ? "עוד שנייה…" : minimal ? "התמונה כבר בטלפון שלכם! 📲" : "סרקו וקחו את התמונה 📲"}
         </p>
+        {ready && minimal && (
+          <p className="-mt-2 text-[clamp(1.05rem,1.9vw,1.4rem)] font-semibold" style={{ color: "var(--ink)" }}>רוצים גם? סרקו את הקוד</p>
+        )}
 
         {minimal ? null : sent ? (
           <p className="animate-pop flex items-center gap-2 rounded-2xl px-5 py-3.5 text-lg font-bold" style={{ background: "var(--accent-soft)", color: "var(--ink)" }}>
@@ -895,11 +976,11 @@ function DoneScreen({ config, result, onReset, onRetryUpload, minimal = false }:
                 לצילום הבא <ArrowLeft className="size-5" />
               </button>
             )}
-            <div className="flex w-full items-center gap-3 text-sm" style={{ color: "var(--ink)" }}>
+            <div className="flex w-full items-center gap-3 text-base" style={{ color: "var(--ink)" }}>
               <span className="h-1.5 flex-1 overflow-hidden rounded-full" style={{ background: "var(--accent-soft)" }}>
                 <span className="block h-full rounded-full transition-[width] duration-1000 ease-linear" style={{ width: `${Math.max(0, Math.min(100, (left / seconds) * 100))}%`, background: "var(--accent)" }} />
               </span>
-              <span className="whitespace-nowrap opacity-75">{minimal ? "מתחלפים" : "חוזרים למצלמה"} בעוד <b className="tabular-nums">{left}</b> שניות</span>
+              <span className="whitespace-nowrap opacity-85">{minimal ? "מתחלפים" : "חוזרים למצלמה"} בעוד <b className="tabular-nums">{left}</b> שניות</span>
             </div>
           </div>
         )}

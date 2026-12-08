@@ -24,7 +24,9 @@ export interface ChromaParams {
 const VERT = `
 attribute vec2 a_pos;
 varying vec2 v_uv;
-void main() { v_uv = a_pos * 0.5 + 0.5; gl_Position = vec4(a_pos, 0.0, 1.0); }`;
+// Textures are uploaded top-row-first (no UNPACK_FLIP_Y: flipping video on upload is a slow path on iOS),
+// so v_uv.y runs top→bottom here.
+void main() { v_uv = vec2(a_pos.x * 0.5 + 0.5, 0.5 - a_pos.y * 0.5); gl_Position = vec4(a_pos, 0.0, 1.0); }`;
 
 const FRAG = `
 precision mediump float;
@@ -104,8 +106,14 @@ function keyCC(hex: string): [number, number] {
   return [(b - y) * 0.565, (r - y) * 0.713];
 }
 
+interface BlurAvg { blur: HTMLCanvasElement; avg: [number, number, number] }
+/** One blur per backdrop image (the preview and capture keyers share it; getImageData is a GPU readback). */
+const blurCache = new WeakMap<object, BlurAvg>();
+
 /** Small blurred copy of the backdrop (downscale → upscale; works everywhere, no ctx.filter needed). */
-function blurAndAverage(src: Img): { blur: HTMLCanvasElement; avg: [number, number, number] } {
+function blurAndAverage(src: Img): BlurAvg {
+  const hit = blurCache.get(src.el as object);
+  if (hit) return hit;
   const small = document.createElement("canvas");
   small.width = 48; small.height = Math.max(1, Math.round((48 * src.h) / src.w));
   const sctx = small.getContext("2d", { willReadFrequently: true })!;
@@ -120,36 +128,75 @@ function blurAndAverage(src: Img): { blur: HTMLCanvasElement; avg: [number, numb
   const bctx = blur.getContext("2d")!;
   bctx.imageSmoothingQuality = "high";
   bctx.drawImage(small, 0, 0, blur.width, blur.height);
-  return { blur, avg: [r / n / 255, g / n / 255, b / n / 255] };
+  const out: BlurAvg = { blur, avg: [r / n / 255, g / n / 255, b / n / 255] };
+  blurCache.set(src.el as object, out);
+  return out;
+}
+
+export interface KeyerOptions {
+  /** Keep the drawing buffer after compositing (needed only when the canvas is read back later, e.g. capture). */
+  preserve?: boolean;
+}
+
+interface GlState {
+  gl: WebGLRenderingContext;
+  prog: WebGLProgram;
+  tex: { video: WebGLTexture; bg: WebGLTexture; bgBlur: WebGLTexture };
+  u: Record<string, WebGLUniformLocation | null>;
+  videoSize: [number, number]; // allocated size of the video texture (0×0 = not yet)
 }
 
 export class ChromaKeyer {
   readonly canvas: HTMLCanvasElement;
-  private gl: WebGLRenderingContext;
-  private prog: WebGLProgram;
-  private tex: { video: WebGLTexture; bg: WebGLTexture; bgBlur: WebGLTexture };
-  private u: Record<string, WebGLUniformLocation | null> = {};
+  private s: GlState | null = null;            // null while the GPU context is lost
+  private bgImg: Img | null = null;            // re-uploaded after a context restore
+  private bgEl: CanvasImageSource | null = null;
   private bgSize: [number, number] = [16, 9];
   private bgAvg: [number, number, number] = [0.5, 0.4, 0.35];
   private params: ChromaParams = { keyColor: "#00B140", similarity: 0.3, smoothness: 0.1, spill: 0.65, realism: 0.6 };
+  private keyCache: { hex: string; cc: [number, number] } = { hex: "", cc: [0, 0] };
+  private readonly preserve: boolean;
 
-  constructor(canvas?: HTMLCanvasElement) {
+  /** Mirror the camera (not the backdrop) — for the live preview, so the backdrop text stays readable. */
+  mirrorVideo = false;
+
+  constructor(canvas?: HTMLCanvasElement, opts: KeyerOptions = {}) {
     this.canvas = canvas ?? document.createElement("canvas");
-    const gl = this.canvas.getContext("webgl", { preserveDrawingBuffer: true, premultipliedAlpha: false, antialias: false });
-    if (!gl) throw new Error("WebGL לא זמין במכשיר הזה");
-    this.gl = gl;
+    this.preserve = opts.preserve ?? !canvas; // off-screen capture keyers keep their buffer by default
+    this.s = this.init();
+    if (!this.s) throw new Error("WebGL לא זמין במכשיר הזה");
+    // iOS drops GL contexts under memory pressure / after backgrounding: keep the keyer usable
+    this.canvas.addEventListener("webglcontextlost", this.onLost);
+    this.canvas.addEventListener("webglcontextrestored", this.onRestored);
+  }
+
+  private onLost = (e: Event) => { e.preventDefault(); this.s = null; };
+  private onRestored = () => {
+    this.s = this.init();
+    const img = this.bgImg;
+    this.bgEl = null;
+    if (img && this.s) this.setBackdrop(img);
+  };
+
+  /** False while the GPU context is lost (render() is then a no-op until it is restored). */
+  get ready() { return !!this.s; }
+
+  private init(): GlState | null {
+    const gl = this.canvas.getContext("webgl", {
+      preserveDrawingBuffer: this.preserve, premultipliedAlpha: false, antialias: false, alpha: false, depth: false, stencil: false,
+    });
+    if (!gl || gl.isContextLost()) return null;
     const sh = (type: number, src: string) => {
       const s = gl.createShader(type)!;
       gl.shaderSource(s, src); gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s) ?? "shader");
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(s) ?? "shader");
       return s;
     };
     const p = gl.createProgram()!;
     gl.attachShader(p, sh(gl.VERTEX_SHADER, VERT));
     gl.attachShader(p, sh(gl.FRAGMENT_SHADER, FRAG));
     gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p) ?? "link");
-    this.prog = p;
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(gl.getProgramInfoLog(p) ?? "link");
     gl.useProgram(p);
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -157,10 +204,12 @@ export class ChromaKeyer {
     const loc = gl.getAttribLocation(p, "a_pos");
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    const u: Record<string, WebGLUniformLocation | null> = {};
     for (const k of ["u_video", "u_bg", "u_bgBlur", "u_bgScale", "u_texel", "u_keyCC", "u_sim", "u_smooth", "u_spill", "u_real", "u_time", "u_bgAvg", "u_mirror"])
-      this.u[k] = gl.getUniformLocation(p, k);
-    const mk = () => {
+      u[k] = gl.getUniformLocation(p, k);
+    const mk = (unit: number) => {
       const t = gl.createTexture()!;
+      gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, t);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -168,53 +217,65 @@ export class ChromaKeyer {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       return t;
     };
-    this.tex = { video: mk(), bg: mk(), bgBlur: mk() };
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
-    gl.uniform1i(this.u.u_video, 0); gl.uniform1i(this.u.u_bg, 1); gl.uniform1i(this.u.u_bgBlur, 2);
+    // each texture stays bound to its own unit for the context's lifetime → no rebinding per frame
+    const tex = { video: mk(0), bg: mk(1), bgBlur: mk(2) };
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.uniform1i(u.u_video, 0); gl.uniform1i(u.u_bg, 1); gl.uniform1i(u.u_bgBlur, 2);
+    return { gl, prog: p, tex, u, videoSize: [0, 0] };
   }
 
   setParams(p: Partial<ChromaParams>) { this.params = { ...this.params, ...p }; }
 
+  /** Uploads the backdrop (skipped when the same image is already on the GPU). */
   setBackdrop(img: Img) {
-    const gl = this.gl;
+    this.bgImg = img;
+    const st = this.s;
+    if (!st || this.bgEl === img.el) return;
+    const gl = st.gl;
     const { blur, avg } = blurAndAverage(img);
-    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.tex.bg);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img.el as TexImageSource);
-    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.tex.bgBlur);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, blur);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, st.tex.bg);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img.el as TexImageSource);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, st.tex.bgBlur);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, blur);
+    this.bgEl = img.el;
     this.bgSize = [img.w, img.h];
     this.bgAvg = avg;
   }
 
-  /** Composites one frame (video element or any image) at `width`×`height` (defaults to the source size). */
-  /** Mirror the camera (not the backdrop) — for the live preview, so the backdrop text stays readable. */
-  mirrorVideo = false;
-
-  render(source: TexImageSource, srcW: number, srcH: number, width = srcW, height = srcH) {
-    const gl = this.gl;
+  /** Composites one frame (video element or any image) at `width`×`height` (defaults to the source size). Returns false while the context is lost. */
+  render(source: TexImageSource, srcW: number, srcH: number, width = srcW, height = srcH): boolean {
+    const st = this.s;
+    if (!st) return false;
+    const { gl, u } = st;
     if (this.canvas.width !== width || this.canvas.height !== height) { this.canvas.width = width; this.canvas.height = height; }
     gl.viewport(0, 0, width, height);
-    gl.useProgram(this.prog);
-    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.tex.video);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, source);
-    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.tex.bg);
-    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, this.tex.bgBlur);
+    gl.activeTexture(gl.TEXTURE0);
+    // same size as last frame → update in place (no re-allocation of GPU memory every frame)
+    if (st.videoSize[0] === srcW && st.videoSize[1] === srcH) {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+      st.videoSize = [srcW, srcH];
+    }
     // cover-fit the backdrop to the frame's aspect
     const fa = srcW / srcH, ba = this.bgSize[0] / this.bgSize[1];
     const scale: [number, number] = fa > ba ? [1, ba / fa] : [fa / ba, 1];
     const p = this.params;
-    const [cb, cr] = keyCC(p.keyColor);
-    gl.uniform2f(this.u.u_bgScale, scale[0], scale[1]);
-    gl.uniform2f(this.u.u_texel, 1 / srcW, 1 / srcH);
-    gl.uniform2f(this.u.u_keyCC, cb, cr);
-    gl.uniform1f(this.u.u_sim, 0.02 + p.similarity * 0.32);
-    gl.uniform1f(this.u.u_smooth, 0.005 + p.smoothness * 0.2);
-    gl.uniform1f(this.u.u_spill, p.spill);
-    gl.uniform1f(this.u.u_real, p.realism);
-    gl.uniform1f(this.u.u_time, (performance.now() % 10000) / 10);
-    gl.uniform3f(this.u.u_bgAvg, this.bgAvg[0], this.bgAvg[1], this.bgAvg[2]);
-    gl.uniform1f(this.u.u_mirror, this.mirrorVideo ? 1 : 0);
+    if (this.keyCache.hex !== p.keyColor) this.keyCache = { hex: p.keyColor, cc: keyCC(p.keyColor) };
+    const [cb, cr] = this.keyCache.cc;
+    gl.uniform2f(u.u_bgScale, scale[0], scale[1]);
+    gl.uniform2f(u.u_texel, 1 / srcW, 1 / srcH);
+    gl.uniform2f(u.u_keyCC, cb, cr);
+    gl.uniform1f(u.u_sim, 0.02 + p.similarity * 0.32);
+    gl.uniform1f(u.u_smooth, 0.005 + p.smoothness * 0.2);
+    gl.uniform1f(u.u_spill, p.spill);
+    gl.uniform1f(u.u_real, p.realism);
+    gl.uniform1f(u.u_time, (performance.now() % 10000) / 10);
+    gl.uniform3f(u.u_bgAvg, this.bgAvg[0], this.bgAvg[1], this.bgAvg[2]);
+    gl.uniform1f(u.u_mirror, this.mirrorVideo ? 1 : 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    return true;
   }
 
   /** Snapshot of the current canvas as a plain 2D canvas (safe to keep after the GL canvas is redrawn). */
@@ -223,6 +284,20 @@ export class ChromaKeyer {
     c.width = this.canvas.width; c.height = this.canvas.height;
     c.getContext("2d")!.drawImage(this.canvas, 0, 0);
     return { el: c, w: c.width, h: c.height };
+  }
+
+  /** Frees the GPU memory now instead of waiting for GC (iOS caps live WebGL contexts). */
+  dispose() {
+    this.canvas.removeEventListener("webglcontextlost", this.onLost);
+    this.canvas.removeEventListener("webglcontextrestored", this.onRestored);
+    const st = this.s;
+    this.s = null;
+    this.bgImg = null; this.bgEl = null;
+    if (!st) return;
+    const { gl } = st;
+    gl.deleteTexture(st.tex.video); gl.deleteTexture(st.tex.bg); gl.deleteTexture(st.tex.bgBlur);
+    gl.deleteProgram(st.prog);
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
   }
 }
 

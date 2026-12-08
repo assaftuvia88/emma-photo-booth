@@ -35,10 +35,12 @@ export interface QueueRow {
   turn_expires_at: string | null;
   shooting_started_at: string | null;
   backdrop_id: string | null;
-  pending_message: string | null;
+  /** Never delivered by select/Realtime (column is private in Postgres); use fetchShootingMessage(). Kept for compatibility. */
+  pending_message?: string | null;
 }
 
-export const QUEUE_COLUMNS = "id,name,status,layout_mode,session_id,created_at,activated_at,turn_expires_at,shooting_started_at,backdrop_id,pending_message";
+/** Exactly the columns anon may SELECT (schema.sql column grants). pending_message is private: a guest's blessing draft. */
+export const QUEUE_COLUMNS = "id,name,status,layout_mode,session_id,created_at,activated_at,turn_expires_at,shooting_started_at,backdrop_id";
 
 const TOKEN_KEY = "booth_queue_token";
 
@@ -107,6 +109,13 @@ export async function claimTurn(token: string, layout?: LayoutMode): Promise<{ e
 /** Booth: link the saved session to the queue turn, so the guest's phone opens it. */
 export async function finishTurn(entryId: string, sessionId: string) {
   await supabase().rpc("queue_finish", { p_entry: entryId, p_session: sessionId });
+}
+
+/** Booth: the blessing the guest of this turn wrote while waiting. Only readable while the turn is shooting. */
+export async function fetchShootingMessage(entryId: string): Promise<string | null> {
+  const { data, error } = await supabase().rpc("queue_shooting_message", { p_entry: entryId });
+  if (error) return null;
+  return typeof data === "string" && data ? data : null;
 }
 
 /** Booth heartbeat: advances the line (expired turns, next guest). */

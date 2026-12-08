@@ -2,6 +2,19 @@
 export const REMOTE_CHANNEL = "booth-remote";
 export const EV_TRIGGER = "trigger-shot";
 export const EV_STATUS = "booth-status";
+/**
+ * Phone → booth hint, sent on REMOTE_CHANNEL right after `queue_claim` succeeds, so the tablet starts at once
+ * instead of waiting for postgres_changes / its poll. It carries no authority: the booth only re-reads the
+ * queue and starts when the row really is `shooting` in the database.
+ */
+export const EV_QUEUE_POKE = "queue-poke";
+
+/** Payload of `EV_QUEUE_POKE` (phone → booth). */
+export interface QueuePokePayload {
+  entry_id: string;
+  at: number;
+}
+export const queuePokePayload = (entryId: string): QueuePokePayload => ({ entry_id: entryId, at: Date.now() });
 
 /** Payload of `EV_TRIGGER` (remote → booth). `at` is the send time in ms since epoch. */
 export interface TriggerPayload {

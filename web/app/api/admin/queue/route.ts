@@ -1,4 +1,4 @@
-import { checkPin, json, supabaseAdmin } from "@/lib/supabaseAdmin";
+import { checkPin, errorResponse, json, supabaseAdmin } from "@/lib/supabaseAdmin";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +21,6 @@ export async function POST(req: Request) {
     await sb.rpc("queue_tick");
     return json({ ok: true });
   } catch (e) {
-    return json({ error: (e as Error).message }, 500);
+    return errorResponse(e);
   }
 }

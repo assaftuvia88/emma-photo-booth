@@ -8,8 +8,9 @@ import { Backdrop, isLayout, LayoutMode, layoutLabel, shotCount } from "@/lib/co
 import { useBoothConfig, useThemeVars } from "@/lib/hooks";
 import { supabase } from "@/lib/supabase";
 import { beep, unlockAudio } from "@/lib/beep";
-import { backdropImage, findBackdrop } from "@/lib/backdrops";
-import { BoothStatus, EV_STATUS, REMOTE_CHANNEL } from "@/lib/remote";
+import { backdropThumb, findBackdrop } from "@/lib/backdrops";
+import { BoothStatus, EV_QUEUE_POKE, EV_STATUS, queuePokePayload, REMOTE_CHANNEL } from "@/lib/remote";
+import type { RealtimeChannel } from "@supabase/supabase-js";
 import {
   claimTurn, fetchQueueStatus, joinQueue, leaveQueue, QUEUE_COLUMNS, QueueRow, QueueState, saveToken, updateQueue, useQueueToken,
 } from "@/lib/queue";
@@ -18,7 +19,8 @@ import CircusLogo from "@/components/circus/CircusLogo";
 const LAYOUT_ICON: Record<LayoutMode, LucideIcon> = {
   single: ImageIcon, polaroid: SquareUser, strip_3: GalleryVertical, collage_2x2: LayoutGrid,
 };
-const POLL_MS = 2500;
+const POLL_MS = 2500;        // fallback poll while Realtime is not connected
+const POLL_RT_MS = 8000;     // safety poll once Realtime is subscribed
 
 /** "It's your turn!" — a happy rising chime + a long buzz (vibration works on Android; iPhones ignore it). */
 function turnAlert() {
@@ -31,7 +33,7 @@ function BackdropThumb({ b, logo, selected, onPick }: { b: Backdrop; logo: strin
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     let alive = true;
-    backdropImage(b, logo).then((img) => {
+    backdropThumb(b, logo, 320).then((img) => {
       const c = ref.current;
       if (!alive || !c) return;
       const ctx = c.getContext("2d");
@@ -108,8 +110,9 @@ export default function QueuePage() {
   // our place in line: poll + refresh instantly on any queue change over Realtime
   useEffect(() => {
     if (!token) return;
-    let alive = true;
+    let alive = true, live = false, last = 0, pending: ReturnType<typeof setTimeout> | null = null;
     const load = async () => {
+      last = Date.now();
       try {
         const s = await fetchQueueStatus(token);
         if (!alive) return;
@@ -119,14 +122,25 @@ export default function QueuePage() {
       } catch (e) { if (alive) setErr((e as Error).message); }
     };
     load();
-    const t = setInterval(load, POLL_MS);
+    // poll only while visible; slower once Realtime pushes changes
+    const t = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - last >= (live ? POLL_RT_MS : POLL_MS) - 100) load();
+    }, POLL_MS);
     const sb = supabase();
     const ch = sb.channel(`queue-${token.slice(0, 8)}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "booth_queue" }, () => load())
-      .subscribe();
+      // every phone hears every queue change → coalesce bursts into one fetch
+      .on("postgres_changes", { event: "*", schema: "public", table: "booth_queue" }, () => {
+        if (pending) clearTimeout(pending);
+        pending = setTimeout(load, 300);
+      })
+      .subscribe((st) => { live = st === "SUBSCRIBED"; if (live) load(); });
     const onVis = () => document.visibilityState === "visible" && load();
     document.addEventListener("visibilitychange", onVis);
-    return () => { alive = false; clearInterval(t); document.removeEventListener("visibilitychange", onVis); sb.removeChannel(ch); };
+    return () => {
+      alive = false; clearInterval(t); if (pending) clearTimeout(pending);
+      document.removeEventListener("visibilitychange", onVis); sb.removeChannel(ch);
+    };
   }, [token]);
 
   // the whole line (corner button) — names in order
@@ -143,13 +157,15 @@ export default function QueuePage() {
     return () => { alive = false; clearInterval(t); };
   }, [showLine]);
 
-  // live shoot progress from the booth: instruction, countdown, "2 of 4"
+  // live shoot progress from the booth: instruction, countdown, "2 of 4" (+ used to poke the booth on "צלמו!")
+  const remoteRef = useRef<RealtimeChannel | null>(null);
   useEffect(() => {
     const sb = supabase();
     const ch = sb.channel(REMOTE_CHANNEL, { config: { broadcast: { self: false } } })
       .on("broadcast", { event: EV_STATUS }, ({ payload }) => setBooth(payload as BoothStatus))
       .subscribe();
-    return () => { sb.removeChannel(ch); };
+    remoteRef.current = ch;
+    return () => { remoteRef.current = null; sb.removeChannel(ch); };
   }, []);
 
   // keep the phone awake while waiting in line, so the turn alert can be heard
@@ -166,10 +182,12 @@ export default function QueuePage() {
     return () => { document.removeEventListener("visibilitychange", onVis); lock?.release().catch(() => {}); };
   }, [token]);
 
+  const ticking = !!state?.turn_expires_at && state.status === "active";
   useEffect(() => {
+    if (!ticking) return;
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
-  }, []);
+  }, [ticking]);
 
   // our turn: chime + buzz, repeated every 6 s (max 4×) until the shutter is pressed
   const status = state?.status;
@@ -199,7 +217,7 @@ export default function QueuePage() {
   const layouts = config.enabled_layouts;
   const backdrops = config.chroma_enabled ? config.backdrops : [];
   const chosenLayout = layout && layouts.includes(layout) ? layout : layouts.length === 1 ? layouts[0] : null;
-  const chosenBackdrop = backdrop && backdrops.some((b) => b.id === backdrop) ? backdrop : null;
+  const chosenBackdrop = backdrop && backdrops.some((b) => b.id === backdrop) ? backdrop : backdrops[0]?.id ?? null; // first one preselected: one tap fewer
   const secondsLeft = state?.turn_expires_at && now
     ? Math.max(0, Math.ceil((new Date(state.turn_expires_at).getTime() - (now + clockSkew)) / 1000)) : null;
   const inLine = !!token && !!state && ["waiting", "active", "shooting", "done"].includes(state.status);
@@ -225,7 +243,7 @@ export default function QueuePage() {
     if (backdrops.length) setStep("backdrop"); else join(l, null);
   };
   const leave = async () => {
-    if (!token) return;
+    if (!token || !window.confirm("לצאת מהתור? המקום שלכם יימחק")) return;
     setBusy(true);
     try { await leaveQueue(token); setState(null); setStep("name"); } finally { setBusy(false); }
   };
@@ -253,6 +271,10 @@ export default function QueuePage() {
     setBusy(true); setErr(null);
     try {
       await claimTurn(token);
+      // tell the booth right away (it re-checks the database before starting)
+      if (state?.entry_id) {
+        remoteRef.current?.send({ type: "broadcast", event: EV_QUEUE_POKE, payload: queuePokePayload(state.entry_id) }).catch(() => {});
+      }
       setState((s) => (s ? { ...s, status: "shooting" } : s));
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
@@ -263,13 +285,13 @@ export default function QueuePage() {
     <main className="event-theme event-glow relative flex min-h-dvh flex-col pb-[max(1.25rem,env(safe-area-inset-bottom))]">
       {inLine && (
         <button onClick={() => setShowLine(true)} aria-label="הצגת כל התור"
-          className="glass absolute left-3 top-[max(.75rem,env(safe-area-inset-top))] z-20 flex items-center gap-1.5 rounded-full px-3 py-2 text-sm font-bold"
+          className="glass absolute left-3 top-[max(.75rem,env(safe-area-inset-top))] z-20 flex min-h-11 items-center gap-1.5 rounded-full px-4 text-sm font-bold"
           style={{ color: "var(--ink)" }}>
           <Users className="size-4" /> מי בתור
         </button>
       )}
 
-      <header className="flex justify-center px-5 pb-1 pt-[max(2.75rem,env(safe-area-inset-top))]">
+      <header className={`flex justify-center px-5 pb-1 ${inLine ? "pt-[max(4.25rem,calc(env(safe-area-inset-top)+3.5rem))]" : "pt-[max(2.75rem,env(safe-area-inset-top))]"}`}>
         <CircusLogo text={config.logo_text} size="2.6rem" bulbs={false} />
       </header>
 
@@ -286,23 +308,26 @@ export default function QueuePage() {
           ) : (
             <div className="glass animate-rise w-full max-w-sm space-y-4 rounded-3xl p-5 text-center">
               {state?.status === "skipped" && step === "name" && (
-                <p className="rounded-2xl bg-amber-50 px-4 py-3 font-semibold text-amber-800">התור שלך עבר 😕 אפשר להירשם שוב</p>
+                <p className="rounded-2xl bg-amber-50 px-4 py-3 font-semibold text-amber-800">התור שלכם עבר 😕 אפשר להירשם שוב</p>
               )}
               {step !== "name" && (
                 <button type="button" onClick={() => setStep(step === "backdrop" && layouts.length > 1 ? "design" : "name")}
-                  className="flex items-center gap-1 text-sm font-bold" style={{ color: "var(--ink)" }}>
+                  className="-my-2 flex min-h-11 items-center gap-1 text-sm font-bold" style={{ color: "var(--ink)" }}>
                   <ArrowRight className="size-4" /> חזרה
                 </button>
               )}
 
               {step === "name" && (
                 <form onSubmit={(e) => { e.preventDefault(); nextFromName(); }} className="space-y-4">
-                  <p className="text-2xl font-black">נרשמים לצילום 🎪</p>
-                  <input value={name} onChange={(e) => setName(e.target.value.slice(0, 40))} required autoComplete="given-name"
-                    placeholder="השם שלך"
+                  <div>
+                    <p className="text-2xl font-black">נרשמים לצילום 🎪</p>
+                    <p className="mt-1 text-sm font-semibold" style={{ color: "var(--ink)" }}>שם, סוג תמונה ורקע, ואתם בתור</p>
+                  </div>
+                  <input value={name} onChange={(e) => { setName(e.target.value.slice(0, 40)); setErr(null); }} autoComplete="given-name" enterKeyHint="next"
+                    aria-label="השם שלכם" placeholder="השם שלכם"
                     className="w-full rounded-2xl border-2 bg-white px-4 py-4 text-center text-xl text-slate-800 outline-none"
                     style={{ borderColor: "var(--accent)" }} />
-                  <button type="submit" disabled={busy || !name.trim()} className="btn btn-accent min-h-16 w-full text-xl">
+                  <button type="submit" disabled={busy} className="btn btn-accent min-h-16 w-full text-xl">
                     {busy ? <Loader2 className="size-6 animate-spin" /> : "המשך"}
                   </button>
                 </form>
@@ -328,7 +353,7 @@ export default function QueuePage() {
                   </button>
                 </>
               )}
-              {err && <p className="text-sm font-medium text-rose-600">{err}</p>}
+              {err && <p role="alert" className="text-sm font-bold text-rose-700">{err}</p>}
             </div>
           )
         )}
@@ -340,8 +365,8 @@ export default function QueuePage() {
             {(state.ahead ?? 0) === 0 ? (
               <p className="text-[2.6rem] font-black leading-tight">אתם הבאים! 🎉</p>
             ) : (
-              <div className="glass mx-auto flex size-40 flex-col items-center justify-center rounded-full">
-                <span className="text-sm font-bold" style={{ color: "var(--ink)" }}>לפניך</span>
+              <div role="status" className="glass mx-auto flex size-40 flex-col items-center justify-center rounded-full">
+                <span className="text-sm font-bold" style={{ color: "var(--ink)" }}>לפניכם</span>
                 <span key={state.ahead} className="animate-pop text-[4.6rem] font-black leading-none tabular-nums">{state.ahead}</span>
                 <span className="text-sm font-bold" style={{ color: "var(--ink)" }}>{state.ahead === 1 ? "אדם אחד" : "אנשים"}</span>
               </div>
@@ -352,12 +377,12 @@ export default function QueuePage() {
             <div className="glass space-y-2 rounded-3xl p-3 text-right">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-sm font-bold" style={{ color: "var(--ink)" }}>סוג תמונה: <b>{myLayout ? layoutLabel(myLayout) : "—"}</b></span>
-                {layouts.length > 1 && <button onClick={() => setEditing(editing === "design" ? null : "design")} className="text-sm font-bold underline">שינוי</button>}
+                {layouts.length > 1 && <button onClick={() => setEditing(editing === "design" ? null : "design")} aria-expanded={editing === "design"} className="-my-2 min-h-11 px-2 text-sm font-bold underline">שינוי</button>}
               </div>
               {backdrops.length > 0 && (
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-bold" style={{ color: "var(--ink)" }}>רקע: <b>{myBackdrop?.name ?? "—"}</b></span>
-                  <button onClick={() => setEditing(editing === "backdrop" ? null : "backdrop")} className="text-sm font-bold underline">שינוי</button>
+                  <button onClick={() => setEditing(editing === "backdrop" ? null : "backdrop")} aria-expanded={editing === "backdrop"} className="-my-2 min-h-11 px-2 text-sm font-bold underline">שינוי</button>
                 </div>
               )}
               {editing === "design" && <DesignPicker layouts={layouts} value={myLayout} onPick={(l) => change({ layout: l })} />}
@@ -373,17 +398,17 @@ export default function QueuePage() {
             {/* blessing while waiting */}
             <div className="glass space-y-2 rounded-3xl p-3 text-right">
               <p className="flex items-center gap-1.5 text-sm font-bold" style={{ color: "var(--ink)" }}><PenLine className="size-4" /> כתבו ברכה ל{config.celebrant_name} בינתיים</p>
-              <textarea value={blessingValue} onChange={(e) => { setMsg(e.target.value.slice(0, 280)); setMsgSaved(false); }} rows={2}
+              <textarea aria-label={`ברכה ל${config.celebrant_name}`} value={blessingValue} onChange={(e) => { setMsg(e.target.value.slice(0, 280)); setMsgSaved(false); }} rows={2}
                 placeholder={myLayout === "polaroid" ? "היא תיכתב על הפולארויד ✍️" : "היא תופיע ליד התמונה באלבום 💌"}
                 className="w-full resize-none rounded-2xl border-2 bg-white p-3 text-lg leading-snug text-slate-800 outline-none"
                 style={{ borderColor: "var(--accent)", fontFamily: `"${config.blessing_font}", cursive` }} />
               <div className="flex items-center justify-between">
-                <span className="text-xs" style={{ color: "var(--ink)" }}>{msgSaved ? "נשמר ✓" : msg !== null ? "לא נשמר עדיין" : ""}</span>
-                <button onClick={saveMsg} disabled={busy || msg === null} className="btn btn-accent px-5 py-2 text-sm">שמירה</button>
+                <span className="text-sm font-semibold" style={{ color: "var(--ink)" }}>{msgSaved ? "נשמר ✓" : msg !== null ? "לא נשמר עדיין" : ""}</span>
+                {msg !== null && <button onClick={saveMsg} disabled={busy} className="btn btn-accent min-h-11 px-6 text-base">שמירה</button>}
               </div>
             </div>
 
-            <button onClick={leave} disabled={busy} className="mx-auto flex items-center gap-1.5 text-sm opacity-70">
+            <button onClick={leave} disabled={busy} className="mx-auto flex min-h-11 items-center gap-1.5 px-4 text-sm font-semibold opacity-85">
               <LogOut className="size-4" /> יציאה מהתור
             </button>
           </div>
@@ -393,7 +418,7 @@ export default function QueuePage() {
         {inLine && state.status === "active" && (
           <div className="animate-reveal flex w-full max-w-sm flex-1 flex-col items-center justify-center gap-5 text-center">
             <div>
-              <p className="text-[2.4rem] font-black leading-tight">התור שלך! 🎉</p>
+              <p className="text-[2.4rem] font-black leading-tight">התור שלכם! 🎉</p>
               <p className="text-lg" style={{ color: "var(--ink)" }}>עמדו מול המצלמה ולחצו כשאתם מוכנים</p>
             </div>
             <div className="relative my-2">
@@ -415,10 +440,10 @@ export default function QueuePage() {
             </p>
             {secondsLeft !== null && (
               <p className="glass rounded-full px-4 py-1.5 text-sm font-bold tabular-nums" style={{ color: "var(--ink)" }}>
-                התור נשמר לך עוד {secondsLeft} שניות
+                התור שמור לכם עוד {secondsLeft} שניות
               </p>
             )}
-            {err && <p className="text-sm font-medium text-rose-600">{err}</p>}
+            {err && <p role="alert" className="glass rounded-2xl px-4 py-2 text-sm font-bold text-rose-700">{err}</p>}
           </div>
         )}
 
@@ -437,22 +462,22 @@ export default function QueuePage() {
                 </p>
                 <div className="glass flex size-44 items-center justify-center rounded-full">
                   {booth?.count ? (
-                    <span key={`${booth.shot}-${booth.count}`} className="animate-count text-[6.5rem] font-black leading-none tabular-nums" style={{ color: "var(--accent-deep)" }}>
+                    <span key={`${booth.shot}-${booth.count}`} className="animate-count text-[6.5rem] font-black leading-none tabular-nums" style={{ color: "var(--text)" }}>
                       {booth.count}
                     </span>
                   ) : (
-                    <span className="text-2xl font-black" style={{ color: "var(--accent-deep)" }}>היכונו…</span>
+                    <span className="text-2xl font-black" style={{ color: "var(--text)" }}>היכונו…</span>
                   )}
                 </div>
-                <p className="text-base font-semibold" style={{ color: "var(--ink)" }}>הסתכלו על המצלמה!</p>
+                <p className="text-lg font-bold" style={{ color: "var(--ink)" }}>הסתכלו על המצלמה! 👀</p>
               </>
             ) : (
               <>
                 <div className="glass flex size-40 items-center justify-center rounded-full">
-                  <Loader2 className="size-14 animate-spin" style={{ color: "var(--accent-deep)" }} />
+                  <Loader2 className="size-14 animate-spin" style={{ color: "var(--text)" }} />
                 </div>
                 <p className="text-[2rem] font-black leading-tight">{booth?.phase === "processing" || state.status === "done" ? "מכינים את התמונה…" : "מתחילים! 🎪"}</p>
-                <p className="text-sm" style={{ color: "var(--ink)" }}>התמונה תיפתח כאן אוטומטית ✨</p>
+                <p className="text-base font-semibold" style={{ color: "var(--ink)" }}>התמונה תיפתח כאן לבד ✨</p>
               </>
             )}
           </div>
@@ -460,16 +485,16 @@ export default function QueuePage() {
       </div>
 
       <footer className="text-center">
-        <Link href="/album" className="text-sm font-semibold underline-offset-4 hover:underline" style={{ color: "var(--ink)" }}>לאלבום של האירוע 📸</Link>
+        <Link href="/album" className="inline-flex min-h-11 items-center px-4 text-sm font-semibold underline-offset-4 hover:underline" style={{ color: "var(--ink)" }}>לאלבום של האירוע 📸</Link>
       </footer>
 
       {/* ---------- the whole line (bottom sheet) ---------- */}
       {showLine && (
-        <div className="fixed inset-0 z-40 flex items-end bg-black/40" onClick={() => setShowLine(false)}>
+        <div role="dialog" aria-modal="true" aria-label="מי בתור" className="fixed inset-0 z-40 flex items-end bg-black/40" onClick={() => setShowLine(false)}>
           <div className="animate-rise max-h-[75dvh] w-full overflow-y-auto rounded-t-3xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] text-slate-800" onClick={(e) => e.stopPropagation()}>
             <div className="mb-3 flex items-center justify-between">
               <p className="text-xl font-black">התור לעמדה ({line.length})</p>
-              <button onClick={() => setShowLine(false)} aria-label="סגירה" className="rounded-full p-2 hover:bg-slate-100"><X className="size-5" /></button>
+              <button onClick={() => setShowLine(false)} aria-label="סגירה" className="rounded-full p-3 hover:bg-slate-100"><X className="size-5" /></button>
             </div>
             <ol className="space-y-1.5">
               {line.map((r, i) => {
@@ -477,8 +502,8 @@ export default function QueuePage() {
                 return (
                   <li key={r.id} className="flex items-center justify-between rounded-xl px-4 py-2.5"
                     style={{ background: me ? "var(--accent-soft)" : "#f8fafc", fontWeight: me ? 800 : 500 }}>
-                    <span>{i + 1}. {r.name}{me && " (את/ה)"}</span>
-                    <span className="text-xs text-slate-500">{r.status === "waiting" ? "ממתין/ה" : r.status === "active" ? "התור שלו/ה עכשיו" : "מצטלם/ת 📸"}</span>
+                    <span>{i + 1}. {r.name}{me && " (אתם)"}</span>
+                    <span className="text-sm text-slate-600">{r.status === "waiting" ? "בתור" : r.status === "active" ? "עכשיו בזירה 🎪" : "מצטלמים 📸"}</span>
                   </li>
                 );
               })}

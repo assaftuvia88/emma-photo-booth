@@ -401,28 +401,56 @@ const PAINTERS: Record<BuiltinBackdrop, (ctx: Ctx, logo: string) => void> = {
 
 // ---------------------------------------------------------------- resolve + cache
 
+/**
+ * Full-size backdrops are 1920×1080 canvases (~8 MB each). Keep only the few most recently used: the booth
+ * needs one per guest (preview + capture share it), and older iPads kill tabs that hoard canvas memory.
+ */
+const CACHE_MAX = 3;
 const cache = new Map<string, Promise<Img>>();
+
+function remember<T>(map: Map<string, Promise<T>>, key: string, max: number, make: () => Promise<T>): Promise<T> {
+  const hit = map.get(key);
+  if (hit) { map.delete(key); map.set(key, hit); return hit; } // LRU: move to the end
+  const p = make();
+  map.set(key, p);
+  p.catch(() => { if (map.get(key) === p) map.delete(key); });
+  while (map.size > max) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+  }
+  return p;
+}
+
+async function paintBuiltin(src: string, logoText: string, w: number, h: number): Promise<Img> {
+  const name = src.slice(8) as BuiltinBackdrop;
+  const paint = PAINTERS[name] ?? PAINTERS.bigtop;
+  try { await document.fonts?.load('80px "Rye"', "Emma"); } catch { /* fall back */ }
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  const ctx = c.getContext("2d")!;
+  if (w !== BACKDROP_W || h !== BACKDROP_H) ctx.scale(w / BACKDROP_W, h / BACKDROP_H); // painters work in 1920×1080 units
+  paint(ctx, logoText);
+  return { el: c, w, h };
+}
 
 /** Resolves a backdrop to an image (built-ins are painted once per logo text and cached). */
 export function backdropImage(b: Pick<Backdrop, "src">, logoText: string): Promise<Img> {
-  const key = `${b.src}|${logoText}`;
-  const hit = cache.get(key);
-  if (hit) return hit;
-  const p = (async (): Promise<Img> => {
-    if (b.src.startsWith("builtin:")) {
-      const name = b.src.slice(8) as BuiltinBackdrop;
-      const paint = PAINTERS[name] ?? PAINTERS.bigtop;
-      try { await document.fonts?.load('80px "Rye"', "Emma"); } catch { /* fall back */ }
-      const c = document.createElement("canvas");
-      c.width = BACKDROP_W; c.height = BACKDROP_H;
-      paint(c.getContext("2d")!, logoText);
-      return { el: c, w: BACKDROP_W, h: BACKDROP_H };
-    }
-    return loadImage(b.src);
-  })();
-  cache.set(key, p);
-  p.catch(() => cache.delete(key));
-  return p;
+  return remember(cache, `${b.src}|${logoText}`, CACHE_MAX, () =>
+    b.src.startsWith("builtin:") ? paintBuiltin(b.src, logoText, BACKDROP_W, BACKDROP_H) : loadImage(b.src));
+}
+
+const thumbCache = new Map<string, Promise<Img>>();
+
+/**
+ * Small preview of a backdrop for pickers (phone /queue, admin list). Built-ins are painted directly at
+ * thumbnail size (≈1/36 of the pixels of the full scene), so a phone showing 5 tiles never allocates 40 MB
+ * of canvases. Uploaded backdrops are just the image (the browser decodes/downsamples it).
+ */
+export function backdropThumb(b: Pick<Backdrop, "src">, logoText: string, width = 320): Promise<Img> {
+  const w = Math.max(16, Math.round(width)), h = Math.round((w * BACKDROP_H) / BACKDROP_W);
+  return remember(thumbCache, `${b.src}|${logoText}|${w}`, 24, () =>
+    b.src.startsWith("builtin:") ? paintBuiltin(b.src, logoText, w, h) : loadImage(b.src));
 }
 
 export function findBackdrop(list: Backdrop[], id: string | null | undefined): Backdrop | null {

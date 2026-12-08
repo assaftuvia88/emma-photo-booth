@@ -298,7 +298,10 @@ drop policy if exists "queue readable by everyone" on public.booth_queue;
 create policy "queue readable by everyone" on public.booth_queue for select to anon, authenticated using (true);
 revoke all on public.booth_queue        from anon, authenticated;
 revoke all on public.booth_queue_tokens from anon, authenticated;
-grant  select on public.booth_queue to anon, authenticated;
+-- column-level SELECT only (= lib/queue.ts QUEUE_COLUMNS). Realtime postgres_changes drops every
+-- column the role cannot select, so private columns (pending_message, §8) never leave the database.
+grant  select (id, name, status, layout_mode, session_id, created_at, activated_at, turn_expires_at, shooting_started_at)
+  on public.booth_queue to anon, authenticated;
 
 do $$
 begin
@@ -495,14 +498,37 @@ alter table public.booth_config add constraint booth_config_frame_style_check ch
 
 alter table public.booth_queue add column if not exists backdrop_id     text check (backdrop_id is null or char_length(backdrop_id) <= 60);
 alter table public.booth_queue add column if not exists pending_message text check (pending_message is null or char_length(pending_message) <= 280);
+-- backdrop_id is public (the iPad previews it); pending_message is a guest's PRIVATE blessing draft:
+-- no anon SELECT, read back only by its owner (queue_status + token) and by the booth while shooting (§9).
+grant select (backdrop_id) on public.booth_queue to anon, authenticated;
+
+-- Text typed by guests: drop control characters (keeps \n when multiline) and bidi overrides /
+-- isolates, which could visually re-order other guests' names in the RTL list; trim; cap the length.
+create or replace function public.queue_clean_text(p text, p_max int, p_multiline boolean default false)
+returns text language sql immutable parallel safe set search_path = '' as $$
+  select left(btrim(regexp_replace(
+           regexp_replace(coalesce(p, ''),
+             case when p_multiline then '[\x01-\x09\x0B-\x1F\x7F‎‏‪-‮⁦-⁩]'
+                  else '[\x01-\x1F\x7F‎‏‪-‮⁦-⁩]' end, '', 'g'),
+           '\n{3,}', E'\n\n', 'g'), E' \n\t'), p_max)
+$$;
+
+-- a backdrop id the admin actually configured, else null
+create or replace function public.queue_backdrop_ok(p_backdrop text)
+returns text language sql stable set search_path = '' as $$
+  select b ->> 'id' from public.booth_config c, jsonb_array_elements(c.backdrops) b
+   where c.id = 1 and p_backdrop is not null and b ->> 'id' = p_backdrop limit 1
+$$;
 
 -- join with the chosen design + backdrop (the phone asks for them before joining)
 drop function if exists public.queue_join(text);
 create or replace function public.queue_join(p_name text, p_layout text default null, p_backdrop text default null) returns json
 language plpgsql security definer set search_path = '' as $$
-declare v_entry uuid; v_token uuid; v_name text := left(btrim(coalesce(p_name, '')), 40);
+declare v_entry uuid; v_token uuid; v_name text := public.queue_clean_text(p_name, 40);
         v_layouts jsonb; v_layout text;
 begin
+  -- same lock as queue_tick: the 150-cap check and the insert cannot race
+  perform pg_advisory_xact_lock(724001);
   if not coalesce((select queue_enabled from public.booth_config where id = 1), false) then
     raise exception 'queue_closed' using errcode = 'P0001';
   end if;
@@ -513,26 +539,32 @@ begin
   select enabled_layouts into v_layouts from public.booth_config where id = 1;
   v_layout := case when p_layout is not null and v_layouts ? p_layout then p_layout else v_layouts ->> 0 end;
   insert into public.booth_queue (name, layout_mode, backdrop_id)
-       values (v_name, v_layout, nullif(left(coalesce(p_backdrop, ''), 60), ''))
+       values (v_name, v_layout, public.queue_backdrop_ok(p_backdrop))
     returning id into v_entry;
   insert into public.booth_queue_tokens (entry_id) values (v_entry) returning token into v_token;
   perform public.queue_tick();
   return json_build_object('entry_id', v_entry, 'token', v_token);
 end $$;
 
--- change design / backdrop, or write the blessing while waiting (any field left null stays as is)
+-- change design / backdrop, or write the blessing while waiting (any field left null stays as is).
+-- A call that changes nothing writes nothing, so it cannot flood Realtime subscribers.
 create or replace function public.queue_update(p_token uuid, p_layout text default null, p_backdrop text default null, p_message text default null)
 returns void language plpgsql security definer set search_path = '' as $$
-declare v_layouts jsonb;
+declare v_layouts jsonb; v_layout text; v_backdrop text; v_msg text;
 begin
   select enabled_layouts into v_layouts from public.booth_config where id = 1;
+  v_layout   := case when p_layout is not null and v_layouts ? p_layout then p_layout end;
+  v_backdrop := public.queue_backdrop_ok(p_backdrop);
+  v_msg      := nullif(public.queue_clean_text(p_message, 280, true), '');
   update public.booth_queue q set
-      layout_mode     = case when p_layout is not null and v_layouts ? p_layout then p_layout else q.layout_mode end,
-      backdrop_id     = coalesce(nullif(left(coalesce(p_backdrop, ''), 60), ''), q.backdrop_id),
-      pending_message = case when p_message is null then q.pending_message
-                             else nullif(left(btrim(p_message), 280), '') end
+      layout_mode     = coalesce(v_layout, q.layout_mode),
+      backdrop_id     = coalesce(v_backdrop, q.backdrop_id),
+      pending_message = case when p_message is null then q.pending_message else v_msg end
     from public.booth_queue_tokens k
-   where k.entry_id = q.id and k.token = p_token and q.status in ('waiting','active');
+   where k.entry_id = q.id and k.token = p_token and q.status in ('waiting','active')
+     and (coalesce(v_layout, q.layout_mode), coalesce(v_backdrop, q.backdrop_id),
+          case when p_message is null then q.pending_message else v_msg end)
+         is distinct from (q.layout_mode, q.backdrop_id, q.pending_message);
 end $$;
 
 create or replace function public.queue_status(p_token uuid) returns json
@@ -594,3 +626,63 @@ revoke all on function public.queue_join(text, text, text)         from public;
 revoke all on function public.queue_update(uuid, text, text, text) from public;
 grant execute on function public.queue_join(text, text, text)         to anon, authenticated;
 grant execute on function public.queue_update(uuid, text, text, text) to anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- 9. Hardening: private blessing drafts, admin PIN throttle, queue indexes
+-- ---------------------------------------------------------------------
+-- The booth needs the guest's draft only to write it on the polaroid while shooting; by then it is
+-- seconds from being public (queue_finish copies it to photo_sessions.guest_message).
+create or replace function public.queue_shooting_message(p_entry uuid) returns text
+language sql stable security definer set search_path = '' as $$
+  select q.pending_message from public.booth_queue q
+   where q.id = p_entry and q.status = 'shooting' and q.shooting_started_at > now() - interval '3 minutes'
+$$;
+
+-- Admin PIN attempts are counted in the database (shared by every serverless instance):
+-- 10 wrong PINs within 10 minutes lock ALL PIN checks for 5 minutes (~2 guesses/min sustained).
+alter table public.booth_secrets add column if not exists failed_attempts int not null default 0;
+alter table public.booth_secrets add column if not exists failed_window_start timestamptz;
+alter table public.booth_secrets add column if not exists locked_until timestamptz;
+
+-- returns 'ok' | 'bad' | 'locked'. service_role only (called by lib/supabaseAdmin.ts#checkPin).
+create or replace function public.admin_check_pin(p_pin text) returns text
+language plpgsql security definer set search_path = '' as $$
+declare s public.booth_secrets;
+begin
+  select * into s from public.booth_secrets where id = 1 for update;
+  if not found then raise exception 'booth_secrets row missing'; end if;
+  if s.locked_until is not null and s.locked_until > now() then return 'locked'; end if;
+  if p_pin is not null and p_pin = s.admin_pin then
+    if s.failed_attempts <> 0 or s.locked_until is not null then
+      update public.booth_secrets set failed_attempts = 0, failed_window_start = null, locked_until = null where id = 1;
+    end if;
+    return 'ok';
+  end if;
+  if s.failed_window_start is null or s.failed_window_start < now() - interval '10 minutes' then
+    update public.booth_secrets set failed_attempts = 1, failed_window_start = now(), locked_until = null where id = 1;
+  elsif s.failed_attempts + 1 >= 10 then
+    update public.booth_secrets set failed_attempts = 0, failed_window_start = null,
+           locked_until = now() + interval '5 minutes' where id = 1;
+  else
+    update public.booth_secrets set failed_attempts = s.failed_attempts + 1 where id = 1;
+  end if;
+  return 'bad';
+end $$;
+
+-- Supabase's default privileges grant EXECUTE on new functions to anon/authenticated directly,
+-- so revoking from PUBLIC alone is not enough.
+revoke all on function public.admin_check_pin(text)           from public, anon, authenticated;
+revoke all on function public.queue_clean_text(text, int, boolean) from public, anon, authenticated;
+revoke all on function public.queue_backdrop_ok(text)         from public, anon, authenticated;
+revoke all on function public.queue_shooting_message(uuid)    from public;
+grant execute on function public.queue_shooting_message(uuid) to anon, authenticated;
+do $$
+begin
+  if exists (select 1 from pg_roles where rolname = 'service_role') then
+    grant execute on function public.admin_check_pin(text) to service_role;
+  end if;
+end $$;
+
+-- queue_tick: "last finished turn" and photo deletes (FK on delete set null) without full scans
+create index if not exists booth_queue_done_idx    on public.booth_queue (finished_at desc) where status = 'done';
+create index if not exists booth_queue_session_idx on public.booth_queue (session_id) where session_id is not null;

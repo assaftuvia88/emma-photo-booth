@@ -2,7 +2,7 @@ import {
   ASPECT_OPTIONS, BLESSING_FONTS, BUILTIN_BACKDROPS, COVER_FONTS, COVER_STYLES, DEFAULT_COVER, FONT_OPTIONS, FRAME_OPTIONS,
   isLayout, LAYOUT_OPTIONS, TEMPLATE_KEYS,
 } from "@/lib/config";
-import { checkPin, json, supabaseAdmin } from "@/lib/supabaseAdmin";
+import { checkPin, errorResponse, json, supabaseAdmin } from "@/lib/supabaseAdmin";
 
 export const dynamic = "force-dynamic";
 
@@ -168,6 +168,6 @@ export async function POST(req: Request) {
     }
     return json({ ok: true, config: data });
   } catch (e) {
-    return json({ error: (e as Error).message }, 500);
+    return errorResponse(e);
   }
 }

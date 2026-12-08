@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Check, ImagePlus, Loader2, RotateCcw, Save, Trash2 } from "lucide-react";
 import { Backdrop, BoothConfig, DEFAULT_BACKDROPS, normalizeConfig } from "@/lib/config";
 import { ChromaKeyer, makeGreenScreenSample } from "@/lib/chroma";
-import { backdropImage } from "@/lib/backdrops";
+import { backdropImage, backdropThumb } from "@/lib/backdrops";
 import { ColorInput, Field, input, Section, Slider, Toggle } from "./ui";
 
 type GS = Pick<BoothConfig, "chroma_enabled" | "chroma_key_color" | "chroma_similarity" | "chroma_smoothness" | "chroma_spill" | "realism" | "backdrops">;
@@ -42,7 +42,7 @@ function Thumb({ b, logo }: { b: Backdrop; logo: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     let alive = true;
-    backdropImage(b, logo).then((img) => {
+    backdropThumb(b, logo, 192).then((img) => {
       const c = ref.current, ctx = c?.getContext("2d");
       if (!alive || !c || !ctx) return;
       const k = Math.max(c.width / img.w, c.height / img.h);
