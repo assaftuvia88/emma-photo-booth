@@ -168,11 +168,34 @@ export default function BoothPage() {
     return () => { document.removeEventListener("visibilitychange", onVis); lock?.release().catch(() => {}); };
   }, [awake]);
 
+  const [activating, setActivating] = useState(false);
   const activate = async () => {
-    unlockAudio();
-    const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
-    try { if (el.requestFullscreen) await el.requestFullscreen(); else el.webkitRequestFullscreen?.(); } catch { /* optional */ }
-    if (await startCamera()) setPhase("ready");
+    if (activating) return;
+    setActivating(true);
+    try { unlockAudio(); } catch { /* sound is optional */ }
+    // Fullscreen is optional and must never block the camera: on some iPads / in-app browsers its
+    // promise never settles. Fire it without waiting.
+    try {
+      const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
+      if (el.requestFullscreen) el.requestFullscreen().catch(() => {}); else el.webkitRequestFullscreen?.();
+    } catch { /* optional */ }
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setCamError(window.isSecureContext
+          ? "הדפדפן הזה לא מאפשר מצלמה. פתחו את הקישור ישירות ב-Safari (באייפד) או ב-Chrome, ולא מתוך וואטסאפ או אפליקציה אחרת."
+          : "המצלמה עובדת רק בכתובת מאובטחת (https).");
+        return;
+      }
+      // if the permission prompt never answers, tell the user instead of looking frozen
+      const slow = setTimeout(() => setCamError("מחכים לאישור המצלמה… אם לא הופיעה שאלה, בדקו בהגדרות הדפדפן שהמצלמה מותרת לאתר הזה ונסו שוב."), 8000);
+      const ok = await startCamera();
+      clearTimeout(slow);
+      if (ok) { setCamError(null); setPhase("ready"); }
+    } catch (e) {
+      setCamError(`לא הצלחנו להפעיל: ${(e as Error).message}`);
+    } finally {
+      setActivating(false);
+    }
   };
 
   // ---------- capture one frame (un-mirrored); with the green screen it is composited at full resolution ----------
@@ -605,7 +628,9 @@ export default function BoothPage() {
             <span aria-hidden className="animate-ring absolute inset-0 rounded-full" style={{ boxShadow: "0 0 0 4px var(--accent)" }} />
             <Camera className="size-14" style={{ color: "var(--accent-deep)" }} />
           </div>
-          <button onClick={activate} className="btn btn-accent min-h-20 rounded-full px-14 text-[clamp(1.8rem,3.4vw,2.6rem)]">הפעלת העמדה</button>
+          <button onClick={activate} disabled={activating} className="btn btn-accent min-h-20 rounded-full px-14 text-[clamp(1.8rem,3.4vw,2.6rem)]">
+            {activating ? <><Loader2 className="size-9 animate-spin" /> מפעילים…</> : "הפעלת העמדה"}
+          </button>
           <p className="max-w-lg text-lg leading-relaxed" style={{ color: "var(--ink)" }}>
             לחיצה אחת מאפשרת מצלמה, צלילים ומסך מלא. אחר כך אפשר לצלם במגע, בשלט Bluetooth או מהטלפון בכתובת <b dir="ltr">/remote</b>
           </p>
