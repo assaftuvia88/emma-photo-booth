@@ -168,6 +168,31 @@ export default function BoothPage() {
     return () => { document.removeEventListener("visibilitychange", onVis); lock?.release().catch(() => {}); };
   }, [awake]);
 
+  // iPad Safari keeps the pre-fullscreen viewport height for CSS (dvh / inset-0), leaving a strip at
+  // the bottom in fullscreen. Measure the real height on every resize / fullscreen change instead.
+  const mainRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const fit = () => {
+      const el = mainRef.current;
+      if (!el) return;
+      const h = Math.max(window.innerHeight, window.visualViewport?.height ?? 0, document.documentElement.clientHeight);
+      el.style.height = `${Math.round(h)}px`;
+    };
+    const later = () => { fit(); setTimeout(fit, 150); setTimeout(fit, 600); };
+    fit();
+    window.addEventListener("resize", later);
+    window.visualViewport?.addEventListener("resize", later);
+    document.addEventListener("fullscreenchange", later);
+    document.addEventListener("webkitfullscreenchange", later);
+    window.addEventListener("orientationchange", later);
+    return () => {
+      window.removeEventListener("resize", later);
+      window.visualViewport?.removeEventListener("resize", later);
+      document.removeEventListener("fullscreenchange", later);
+      document.removeEventListener("webkitfullscreenchange", later);
+      window.removeEventListener("orientationchange", later);
+    };
+  }, []);
   const [activating, setActivating] = useState(false);
   const activate = async () => {
     if (activating) return;
@@ -584,7 +609,7 @@ export default function BoothPage() {
   const chroma = config.chroma_enabled;
 
   return (
-    <main className="event-theme event-glow fixed inset-0 select-none overflow-hidden" style={{ touchAction: "manipulation" }}>
+    <main ref={mainRef} className="event-theme event-glow fixed inset-x-0 top-0 h-dvh select-none overflow-hidden" style={{ touchAction: "manipulation" }}>
       {/* live mirrored preview */}
       <video ref={videoRef} playsInline muted autoPlay
         className={`absolute inset-0 size-full object-cover transition-opacity duration-500 ${showCamera && !chroma ? "opacity-100" : "opacity-0"}`}

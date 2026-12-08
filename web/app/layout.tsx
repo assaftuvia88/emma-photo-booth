@@ -5,7 +5,7 @@ import { supabaseEnvError } from "@/lib/supabase";
 export const metadata: Metadata = {
   title: "עמדת צילום ואלבום אירוע",
   description: "עמדת צילום דיגיטלית ואלבום אירוע חי",
-  appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "עמדת צילום" },
+  appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "Emma's Circus" },
 };
 
 export const viewport: Viewport = {
