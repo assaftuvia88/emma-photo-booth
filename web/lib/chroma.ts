@@ -10,6 +10,9 @@
  *     - background depth (slight defocus), light wrap (backdrop light bleeding onto the subject's edges),
  *     - colour match (subject pulled toward the backdrop's average tint), gentle S-curve + warmth,
  *     - vignette and fine film grain so subject and backdrop read as ONE photograph.
+ *
+ * Without a green screen ("AI" mode) step 1 uses a person mask from lib/segment.ts instead of the colour key,
+ * and spill suppression is off; everything else is identical.
  */
 import type { Img } from "./compose";
 
@@ -44,12 +47,18 @@ uniform float u_real;
 uniform float u_time;
 uniform vec3 u_bgAvg;
 uniform float u_mirror; // 1 = mirror the camera only (live preview), never the backdrop
+uniform sampler2D u_mask;
+uniform float u_useMask; // 1 = AI person mask instead of the colour key
 
 vec2 cc(vec3 c) {
   float y = dot(c, vec3(0.299, 0.587, 0.114));
   return vec2((c.b - y) * 0.565, (c.r - y) * 0.713);
 }
 float keyA(vec2 uv) {
+  if (u_useMask > 0.5) {
+    // the mask is low resolution: a tight ramp around 0.5 gives a clean edge after linear upscaling
+    return smoothstep(0.5 - u_smooth * 1.5, 0.5 + u_smooth * 1.5, texture2D(u_mask, uv).r);
+  }
   float d = length(cc(texture2D(u_video, uv).rgb) - u_keyCC);
   return smoothstep(u_sim, u_sim + u_smooth, d);
 }
@@ -141,7 +150,7 @@ export interface KeyerOptions {
 interface GlState {
   gl: WebGLRenderingContext;
   prog: WebGLProgram;
-  tex: { video: WebGLTexture; bg: WebGLTexture; bgBlur: WebGLTexture };
+  tex: { video: WebGLTexture; bg: WebGLTexture; bgBlur: WebGLTexture; mask: WebGLTexture };
   u: Record<string, WebGLUniformLocation | null>;
   videoSize: [number, number]; // allocated size of the video texture (0×0 = not yet)
 }
@@ -205,7 +214,7 @@ export class ChromaKeyer {
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
     const u: Record<string, WebGLUniformLocation | null> = {};
-    for (const k of ["u_video", "u_bg", "u_bgBlur", "u_bgScale", "u_texel", "u_keyCC", "u_sim", "u_smooth", "u_spill", "u_real", "u_time", "u_bgAvg", "u_mirror"])
+    for (const k of ["u_video", "u_bg", "u_bgBlur", "u_bgScale", "u_texel", "u_keyCC", "u_sim", "u_smooth", "u_spill", "u_real", "u_time", "u_bgAvg", "u_mirror", "u_mask", "u_useMask"])
       u[k] = gl.getUniformLocation(p, k);
     const mk = (unit: number) => {
       const t = gl.createTexture()!;
@@ -218,14 +227,26 @@ export class ChromaKeyer {
       return t;
     };
     // each texture stays bound to its own unit for the context's lifetime → no rebinding per frame
-    const tex = { video: mk(0), bg: mk(1), bgBlur: mk(2) };
+    const tex = { video: mk(0), bg: mk(1), bgBlur: mk(2), mask: mk(3) };
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.uniform1i(u.u_video, 0); gl.uniform1i(u.u_bg, 1); gl.uniform1i(u.u_bgBlur, 2);
+    gl.uniform1i(u.u_video, 0); gl.uniform1i(u.u_bg, 1); gl.uniform1i(u.u_bgBlur, 2); gl.uniform1i(u.u_mask, 3);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); // masks are 1 byte per pixel
     return { gl, prog: p, tex, u, videoSize: [0, 0] };
   }
 
   setParams(p: Partial<ChromaParams>) { this.params = { ...this.params, ...p }; }
+
+  private useMask = false;
+  /** AI mode: the person mask for the frame about to be rendered (null = back to the colour key). */
+  setMask(mask: { data: Uint8Array; w: number; h: number } | null) {
+    this.useMask = !!mask;
+    const st = this.s;
+    if (!st || !mask) return;
+    const gl = st.gl;
+    gl.activeTexture(gl.TEXTURE3);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, mask.w, mask.h, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, mask.data);
+  }
 
   /** Uploads the backdrop (skipped when the same image is already on the GPU). */
   setBackdrop(img: Img) {
@@ -269,7 +290,8 @@ export class ChromaKeyer {
     gl.uniform2f(u.u_keyCC, cb, cr);
     gl.uniform1f(u.u_sim, 0.02 + p.similarity * 0.32);
     gl.uniform1f(u.u_smooth, 0.005 + p.smoothness * 0.2);
-    gl.uniform1f(u.u_spill, p.spill);
+    gl.uniform1f(u.u_spill, this.useMask ? 0 : p.spill);
+    gl.uniform1f(u.u_useMask, this.useMask ? 1 : 0);
     gl.uniform1f(u.u_real, p.realism);
     gl.uniform1f(u.u_time, (performance.now() % 10000) / 10);
     gl.uniform3f(u.u_bgAvg, this.bgAvg[0], this.bgAvg[1], this.bgAvg[2]);
@@ -295,7 +317,7 @@ export class ChromaKeyer {
     this.bgImg = null; this.bgEl = null;
     if (!st) return;
     const { gl } = st;
-    gl.deleteTexture(st.tex.video); gl.deleteTexture(st.tex.bg); gl.deleteTexture(st.tex.bgBlur);
+    gl.deleteTexture(st.tex.video); gl.deleteTexture(st.tex.bg); gl.deleteTexture(st.tex.bgBlur); gl.deleteTexture(st.tex.mask);
     gl.deleteProgram(st.prog);
     gl.getExtension("WEBGL_lose_context")?.loseContext();
   }

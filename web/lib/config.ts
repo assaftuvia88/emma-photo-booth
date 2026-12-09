@@ -53,6 +53,11 @@ export interface BoothConfig {
   texts: Record<string, string>;
   /** green screen: replace the key colour with the guest's chosen backdrop */
   chroma_enabled: boolean;
+  /** how the background is replaced: a green cloth (colour key) or AI person detection (no green screen) */
+  chroma_mode: ChromaMode;
+  /** cardboard figures guests can pose with (lib/figures.ts) */
+  figures_enabled: boolean;
+  figures: Figure[];
   chroma_key_color: string;
   chroma_similarity: number;
   chroma_smoothness: number;
@@ -139,6 +144,8 @@ export interface PhotoSession {
 }
 
 export type GuestStyle = Partial<Pick<BoothConfig, "frame_style" | "photo_shape" | "blessing_frame">>;
+
+export type ChromaMode = "green" | "ai";
 
 export type ScreensaverStyle = "circus" | "balloons" | "night" | "slideshow" | "minimal" | "princess" | "jungle" | "space" | "ocean";
 export const SCREENSAVER_OPTIONS: { value: ScreensaverStyle; label: string; hint: string }[] = [
@@ -230,6 +237,12 @@ export const DEFAULT_CONFIG: BoothConfig = {
   screensaver_tagline: "✦ ברוכים הבאים לקרקס ✦",
   texts: {},
   chroma_enabled: false,
+  chroma_mode: "green",
+  figures_enabled: false,
+  figures: [
+    { id: "footballer", name: "כוכב הכדורגל", src: "builtin:footballer", side: "right", scale: 1 },
+    { id: "ringmaster", name: "מנהל הקרקס", src: "builtin:ringmaster", side: "right", scale: 1 },
+  ],
   chroma_key_color: "#00B140",
   chroma_similarity: 0.3,
   chroma_smoothness: 0.1,
@@ -323,6 +336,11 @@ export const BOLD_FONTS: FontFamily[] = ["Heebo", "Rubik", "Karantina", "Frank R
 /** A backdrop guests can choose for the green screen. `src` is "builtin:<key>" (drawn in code) or an https image URL. */
 export interface Backdrop { id: string; name: string; src: string }
 
+/** A cardboard figure to pose with: a built-in original character ("builtin:…") or an uploaded transparent PNG. */
+export interface Figure { id: string; name: string; src: string; side: "left" | "right"; scale: number }
+export const BUILTIN_FIGURES = ["footballer", "ringmaster", "astronaut", "princess"] as const;
+export type BuiltinFigure = (typeof BUILTIN_FIGURES)[number];
+
 export const BUILTIN_BACKDROPS = ["bigtop", "curtain", "nightfair", "spotlight", "poster", "castle", "ballroom", "jungle", "savanna", "galaxy", "moon", "underwater", "beach"] as const;
 export type BuiltinBackdrop = (typeof BUILTIN_BACKDROPS)[number];
 
@@ -411,6 +429,8 @@ export function normalizeConfig(raw: Partial<BoothConfig> | null | undefined): B
   c.logo_text = (typeof c.logo_text === "string" && c.logo_text.trim()) || "Emma's Circus";
   if (!SCREENSAVER_OPTIONS.some((o) => o.value === c.screensaver_style)) c.screensaver_style = "circus";
   if (!["circus", "princess", "jungle", "space", "ocean"].includes(c.theme)) c.theme = "circus";
+  if (c.chroma_mode !== "ai") c.chroma_mode = "green";
+  if (!Array.isArray(c.figures)) c.figures = DEFAULT_CONFIG.figures;
   if (typeof c.screensaver_tagline !== "string") c.screensaver_tagline = "";
   if (!c.texts || typeof c.texts !== "object" || Array.isArray(c.texts)) c.texts = {};
   const bd = Array.isArray(c.backdrops) ? c.backdrops.filter((b) => b && typeof b.id === "string" && typeof b.src === "string") : [];

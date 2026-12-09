@@ -4,17 +4,18 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
 import { ArrowRight, Camera, Check, GalleryVertical, Image as ImageIcon, LayoutGrid, Loader2, LogOut, PenLine, SquareUser, Users, X } from "lucide-react";
-import { Backdrop, isLayout, LayoutMode, layoutLabel, shotCount } from "@/lib/config";
+import { Backdrop, BoothConfig, Figure, isLayout, LayoutMode, layoutLabel, shotCount } from "@/lib/config";
 import { useBoothConfig, useThemeVars } from "@/lib/hooks";
 import { supabase } from "@/lib/supabase";
 import { beep, unlockAudio } from "@/lib/beep";
 import { backdropThumb, findBackdrop } from "@/lib/backdrops";
+import { figurePreviewUrl } from "@/lib/figures";
 import { BoothStatus, EV_CHECKIN, EV_QUEUE_POKE, EV_STATUS, queuePokePayload, remoteChannel } from "@/lib/remote";
 import { useEventSlug } from "@/lib/event";
 import { DEFAULT_EVENT_SLUG, eventPath } from "@/lib/eventPaths";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import {
-  claimTurn, fetchQueueStatus, fetchTurnPic, joinQueue, leaveQueue, QUEUE_COLUMNS, QueueRow, QueueState, saveToken, updateQueue, useQueueToken,
+  claimTurn, fetchQueueStatus, fetchTurnPic, joinQueue, leaveQueue, QUEUE_COLUMNS, QueueRow, QueueState, saveToken, setQueueFigure, updateQueue, useQueueToken,
 } from "@/lib/queue";
 import CircusLogo from "@/components/circus/CircusLogo";
 import KeyboardHint from "@/components/circus/KeyboardHint";
@@ -64,6 +65,29 @@ function BackdropThumb({ b, logo, selected, onPick }: { b: Backdrop; logo: strin
 }
 
 /** Design cards (big, one tap). */
+/** A cardboard figure to pose with (or "none"). */
+function FigureThumb({ fig, config, selected, onPick }: { fig: Figure | null; config: BoothConfig; selected: boolean; onPick: () => void }) {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    if (fig) figurePreviewUrl(fig, config).then((u) => { if (alive) setUrl(u); }).catch(() => {});
+    return () => { alive = false; };
+  }, [fig, config]);
+  return (
+    <button type="button" onClick={onPick} aria-pressed={selected}
+      className="flex flex-col items-center gap-1 rounded-2xl p-2 transition"
+      style={{ background: selected ? "color-mix(in srgb, var(--accent) 22%, #fff)" : "rgb(255 255 255 / .75)", boxShadow: selected ? "0 0 0 3px var(--accent)" : "none" }}>
+      <span className="flex h-28 items-end justify-center">
+        {fig ? (url
+          // eslint-disable-next-line @next/next/no-img-element -- generated preview (data URL)
+          ? <img src={url} alt="" className="h-28 w-auto object-contain" />
+          : <Loader2 className="mb-10 size-6 animate-spin" />) : <span className="mb-8 text-4xl">🙅</span>}
+      </span>
+      <span className="text-sm font-bold" style={{ color: "#44403c" }}>{fig ? fig.name : "בלי דמות"}</span>
+    </button>
+  );
+}
+
 function DesignPicker({ layouts, value, onPick }: { layouts: LayoutMode[]; value: LayoutMode | null; onPick: (l: LayoutMode) => void }) {
   return (
     <div className="grid gap-3">
@@ -110,7 +134,7 @@ export default function QueuePage() {
   const [now, setNow] = useState(0);
   const [showLine, setShowLine] = useState(false);
   const [line, setLine] = useState<QueueRow[]>([]);
-  const [editing, setEditing] = useState<null | "design" | "backdrop">(null);
+  const [editing, setEditing] = useState<null | "design" | "backdrop" | "figure">(null);
   const [msg, setMsg] = useState<string | null>(null);   // blessing draft (null = untouched → show the saved one)
   const [msgSaved, setMsgSaved] = useState(false);
   const [showBless, setShowBless] = useState(false);
@@ -267,6 +291,17 @@ export default function QueuePage() {
   const shootingNow = booth?.phase === "shooting";
   const myLayout = isLayout(state?.layout_mode) ? state.layout_mode : null;
   const myBackdrop = findBackdrop(backdrops, state?.backdrop_id);
+  // cardboard figure: not chosen yet = the first one; "" = none
+  const figures = config.figures_enabled ? config.figures : [];
+  const myFigure = state?.figure_id === "" ? null : figures.find((f) => f.id === state?.figure_id) ?? figures[0] ?? null;
+  const pickFigure = async (id: string) => {
+    if (!token) return;
+    try {
+      await setQueueFigure(token, id);
+      setState((s) => (s ? { ...s, figure_id: id } : s));
+    } catch (e) { setErr((e as Error).message); }
+    setEditing(null);
+  };
 
   const nameValue = name ?? (state?.status === "skipped" ? state.name ?? "" : "");
   const guestName = nameValue.trim();
@@ -458,6 +493,18 @@ export default function QueuePage() {
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-bold" style={{ color: "var(--ink)" }}>רקע: <b>{myBackdrop?.name ?? "—"}</b></span>
                   <button onClick={() => setEditing(editing === "backdrop" ? null : "backdrop")} aria-expanded={editing === "backdrop"} className="-my-2 min-h-11 px-2 text-sm font-bold underline">שינוי</button>
+                </div>
+              )}
+              {figures.length > 0 && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold" style={{ color: "var(--ink)" }}>מצטלמים עם: <b>{myFigure?.name ?? "בלי דמות"}</b></span>
+                  <button onClick={() => setEditing(editing === "figure" ? null : "figure")} aria-expanded={editing === "figure"} className="-my-2 min-h-11 px-2 text-sm font-bold underline">שינוי</button>
+                </div>
+              )}
+              {editing === "figure" && (
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  {figures.map((f) => <FigureThumb key={f.id} fig={f} config={config} selected={f.id === myFigure?.id} onPick={() => pickFigure(f.id)} />)}
+                  <FigureThumb fig={null} config={config} selected={!myFigure} onPick={() => pickFigure("")} />
                 </div>
               )}
               {editing === "design" && <DesignPicker layouts={layouts} value={myLayout} onPick={(l) => change({ layout: l })} />}

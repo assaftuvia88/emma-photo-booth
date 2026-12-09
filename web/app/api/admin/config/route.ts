@@ -1,6 +1,6 @@
 import { THEME_IDS } from "@/lib/themes";
 import {
-  ASPECT_OPTIONS, BLESSING_FONTS, BLESSING_FRAMES, PHOTO_SHAPES, BUILTIN_BACKDROPS, COVER_FONTS, COVER_STYLES, DEFAULT_COVER, FONT_OPTIONS, FRAME_OPTIONS,
+  ASPECT_OPTIONS, BLESSING_FONTS, BLESSING_FRAMES, PHOTO_SHAPES, BUILTIN_BACKDROPS, BUILTIN_FIGURES, COVER_FONTS, COVER_STYLES, DEFAULT_COVER, FONT_OPTIONS, FRAME_OPTIONS,
   isLayout, LAYOUT_OPTIONS, SCREENSAVER_OPTIONS, TEMPLATE_KEYS,
 } from "@/lib/config";
 import { isTextKey } from "@/lib/texts";
@@ -68,6 +68,26 @@ function sanitizeBackdrops(v: unknown) {
     out.push({ id, name, src });
   }
   return out.length ? out : undefined;
+}
+
+function sanitizeFigures(v: unknown) {
+  if (!Array.isArray(v)) return undefined;
+  const out: { id: string; name: string; src: string; side: "left" | "right"; scale: number }[] = [];
+  const seen = new Set<string>();
+  for (const raw of v.slice(0, 12)) {
+    if (!raw || typeof raw !== "object") continue;
+    const f = raw as Record<string, unknown>;
+    const id = typeof f.id === "string" && /^[A-Za-z0-9_-]{1,60}$/.test(f.id) ? f.id : null;
+    const name = typeof f.name === "string" ? f.name.trim().slice(0, 40) : "";
+    let src: string | null | undefined = null;
+    if (typeof f.src === "string" && f.src.startsWith("builtin:")) src = (BUILTIN_FIGURES as readonly string[]).includes(f.src.slice(8)) ? f.src : null;
+    else src = overlayUrl(f.src);
+    const scale = typeof f.scale === "number" && Number.isFinite(f.scale) ? Math.min(1.3, Math.max(0.4, f.scale)) : 1;
+    if (!id || !name || !src || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, name, src, side: f.side === "left" ? "left" : "right", scale });
+  }
+  return out;
 }
 
 /** Visual fields only (used for the base config and for every per-design template). */
@@ -144,6 +164,9 @@ function sanitize(c: Record<string, unknown>) {
     screensaver_tagline: str(c.screensaver_tagline, 80)?.trim(),
     texts: sanitizeTexts(c.texts),
     chroma_enabled: typeof c.chroma_enabled === "boolean" ? c.chroma_enabled : undefined,
+    chroma_mode: c.chroma_mode === "ai" || c.chroma_mode === "green" ? c.chroma_mode : undefined,
+    figures_enabled: typeof c.figures_enabled === "boolean" ? c.figures_enabled : undefined,
+    figures: sanitizeFigures(c.figures),
     chroma_key_color: color(c.chroma_key_color),
     chroma_similarity: unit(c.chroma_similarity),
     chroma_smoothness: unit(c.chroma_smoothness),

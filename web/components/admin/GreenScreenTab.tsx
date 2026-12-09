@@ -6,11 +6,12 @@ import { Backdrop, BoothConfig, normalizeConfig } from "@/lib/config";
 import { THEME_IDS, THEMES } from "@/lib/themes";
 import { ChromaKeyer, makeGreenScreenSample } from "@/lib/chroma";
 import { backdropImage, backdropThumb } from "@/lib/backdrops";
-import { ColorInput, Field, input, Section, Slider, Toggle } from "./ui";
+import { Chips, ColorInput, Field, input, Section, Slider, Toggle } from "./ui";
+import { loadSegmenter, PersonMask, segmentFrame } from "@/lib/segment";
 
-type GS = Pick<BoothConfig, "chroma_enabled" | "chroma_key_color" | "chroma_similarity" | "chroma_smoothness" | "chroma_spill" | "realism" | "backdrops">;
+type GS = Pick<BoothConfig, "chroma_enabled" | "chroma_mode" | "chroma_key_color" | "chroma_similarity" | "chroma_smoothness" | "chroma_spill" | "realism" | "backdrops">;
 const pick = (c: BoothConfig): GS => ({
-  chroma_enabled: c.chroma_enabled, chroma_key_color: c.chroma_key_color, chroma_similarity: c.chroma_similarity,
+  chroma_enabled: c.chroma_enabled, chroma_mode: c.chroma_mode, chroma_key_color: c.chroma_key_color, chroma_similarity: c.chroma_similarity,
   chroma_smoothness: c.chroma_smoothness, chroma_spill: c.chroma_spill, realism: c.realism, backdrops: c.backdrops,
 });
 const pct = (v: number) => Math.round(v * 100);
@@ -38,6 +39,66 @@ function KeyPreview({ gs, backdrop, logo }: { gs: GS; backdrop: Backdrop | null;
     return () => { alive = false; };
   }, [gs.chroma_key_color, gs.chroma_similarity, gs.chroma_smoothness, gs.chroma_spill, gs.realism, backdrop, logo]);
   return err ? <p className="text-sm text-rose-600">{err}</p> : <canvas ref={ref} className="aspect-video w-full rounded-xl bg-slate-900 shadow-lg" />;
+}
+
+/** AI mode test: the admin's own camera with the background replaced live (needs a real person in front of it). */
+function AiCameraTest({ gs, backdrop, logo }: { gs: GS; backdrop: Backdrop | null; logo: string }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const [on, setOn] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    const c = ref.current;
+    if (!c) return;
+    let alive = true, raf = 0, stream: MediaStream | null = null;
+    const video = document.createElement("video");
+    video.muted = true; video.playsInline = true;
+    let k: ChromaKeyer | null = null;
+    (async () => {
+      try {
+        setStatus("מפעילים מצלמה…");
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+        if (!alive) return;
+        video.srcObject = stream; await video.play();
+        k = new ChromaKeyer(c);
+        k.mirrorVideo = true;
+        k.setParams({ smoothness: gs.chroma_smoothness, realism: gs.realism });
+        if (backdrop) k.setBackdrop(await backdropImage(backdrop, logo));
+        setStatus("טוענים את זיהוי האנשים (פעם ראשונה לוקח כמה שניות)…");
+        const seg = await loadSegmenter();
+        if (!alive) return;
+        setStatus(null);
+        let prev: PersonMask | null = null;
+        const loop = () => {
+          if (!alive || !k) return;
+          raf = requestAnimationFrame(loop);
+          if (!video.videoWidth) return;
+          prev = segmentFrame(seg, video, prev) ?? prev;
+          if (prev) k.setMask(prev);
+          k.render(video, video.videoWidth, video.videoHeight);
+        };
+        loop();
+      } catch (e) { if (alive) setStatus(`לא הצלחנו: ${(e as Error).message}`); }
+    })();
+    return () => { alive = false; cancelAnimationFrame(raf); stream?.getTracks().forEach((t) => t.stop()); k?.dispose(); };
+  }, [on, gs.chroma_smoothness, gs.realism, backdrop, logo]);
+  return (
+    <div className="space-y-2">
+      {on ? (
+        <div className="relative">
+          <canvas ref={ref} className="aspect-video w-full rounded-xl bg-slate-900 shadow-lg" />
+          {status && <p className="absolute inset-x-0 bottom-3 mx-auto w-fit rounded-full bg-black/70 px-3 py-1 text-sm text-white">{status}</p>}
+        </div>
+      ) : (
+        <div className="flex aspect-video w-full flex-col items-center justify-center gap-3 rounded-xl bg-slate-900 p-4 text-center text-white shadow-lg">
+          <p className="text-3xl">🤖</p>
+          <p className="text-sm opacity-80">רקע בלי מסך ירוק: נסו עם המצלמה של המכשיר הזה (צריך אדם מול המצלמה)</p>
+          <button type="button" onClick={() => setOn(true)} className="btn bg-white px-4 py-2 text-slate-800">📷 בדיקה עם המצלמה</button>
+        </div>
+      )}
+      {on && <button type="button" onClick={() => setOn(false)} className="text-sm text-slate-500 underline">סגירת המצלמה</button>}
+    </div>
+  );
 }
 
 function Thumb({ b, logo }: { b: Backdrop; logo: string }) {
@@ -115,7 +176,7 @@ export default function GreenScreenTab({ pin, saved }: { pin: string; saved: Boo
     <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
       <div className="lg:order-2">
         <div className="space-y-3 lg:sticky lg:top-20">
-          <KeyPreview gs={gs} backdrop={preview} logo={saved.logo_text} />
+          {gs.chroma_mode === "ai" ? <AiCameraTest gs={gs} backdrop={preview} logo={saved.logo_text} /> : <KeyPreview gs={gs} backdrop={preview} logo={saved.logo_text} />}
           <p className="text-xs text-slate-500">
             תצוגה על תמונה לדוגמה. את הכיול הסופי עושים מול האייפד: פתחו את העמדה ותור עם אורח, ושנו כאן את הסליידרים. כל שמירה מתעדכנת באייפד מיד.
           </p>
@@ -134,8 +195,21 @@ export default function GreenScreenTab({ pin, saved }: { pin: string; saved: Boo
       </div>
 
       <div className="space-y-5 lg:order-1">
-        <Section title="🟩 מסך ירוק">
-          <Toggle label="הפעלת מסך ירוק (החלפת הרקע ברקע קרקס)" checked={gs.chroma_enabled} onChange={(v) => set("chroma_enabled", v)} />
+        <Section title="🌄 החלפת רקע">
+          <Toggle label="להחליף את הרקע מאחורי האורחים" checked={gs.chroma_enabled} onChange={(v) => set("chroma_enabled", v)} />
+          <Field label="איך">
+            <Chips value={gs.chroma_mode} onChange={(v) => set("chroma_mode", v)}
+              options={[{ value: "green", label: "🟩 מסך ירוק (הכי מדויק)" }, { value: "ai", label: "🤖 בלי מסך ירוק (AI)" }]} />
+          </Field>
+          {gs.chroma_mode === "ai" ? (<>
+            <p className="rounded-xl bg-violet-50 px-3 py-2 text-sm text-violet-800">
+              האייפד מזהה לבד את האנשים בכל תמונה ומחליף את מה שמאחוריהם. עובד בכל מקום, בלי בד ירוק.
+              הקצוות פחות חדים ממסך ירוק (בעיקר שיער מתולתל וחפצים ביד). בהפעלה הראשונה נטען המודל (כמה שניות).
+            </p>
+            <Slider label="רכות הקצוות" value={pct(gs.chroma_smoothness)} min={0} max={100} unit="%" onChange={(v) => set("chroma_smoothness", v / 100)} />
+            <Slider label="שכבת ריאליזם (אור, צבע, עומק וגרעין)" value={pct(gs.realism)} min={0} max={100} unit="%" onChange={(v) => set("realism", v / 100)} />
+            <p className="text-xs text-slate-500">טיפ: רקע אמיתי פשוט ולא עמוס (קיר) ותאורה טובה על הפנים נותנים את הקצוות הנקיים ביותר.</p>
+          </>) : (<>
           <div className="grid grid-cols-[1fr_auto] items-end gap-3">
             <ColorInput label="צבע המסך" value={gs.chroma_key_color} onChange={(v) => set("chroma_key_color", v)} />
             <button type="button" onClick={() => set("chroma_key_color", "#00B140")} className="btn mb-0.5 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">ירוק סטנדרטי</button>
@@ -147,6 +221,7 @@ export default function GreenScreenTab({ pin, saved }: { pin: string; saved: Boo
           <p className="text-xs text-slate-500">
             טיפ: תאורה אחידה על הבד הירוק, בלי קפלים, ומטר וחצי בין האנשים לבד, משפרות מאוד את התוצאה. אם נשאר ירוק סביב השיער, העלו את «הסרת השתקפות».
           </p>
+          </>)}
         </Section>
 
         <Section title="🎪 רקעים לבחירת האורחים">

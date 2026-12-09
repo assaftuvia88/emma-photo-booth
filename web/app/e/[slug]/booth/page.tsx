@@ -3,12 +3,31 @@ import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useSta
 import { QRCodeSVG } from "qrcode.react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { AlertTriangle, ArrowLeft, Camera, Check, GalleryVertical, Hand, Image as ImageIcon, LayoutGrid, Loader2, LucideIcon, Maximize, QrCode, RefreshCw, Send, Smile, SquareUser, Trash2 } from "lucide-react";
-import { BoothConfig, isLayout, LayoutMode, layoutLabel, newSessionId, pickPrompts, pickTemplate, resolveLayout, shotCount, siteUrl } from "@/lib/config";
+import { BoothConfig, Figure, isLayout, LayoutMode, layoutLabel, newSessionId, pickPrompts, pickTemplate, resolveLayout, shotCount, siteUrl } from "@/lib/config";
 import Screensaver from "@/components/circus/Screensaver";
 import { makeT, T } from "@/lib/texts";
 import { themeOf } from "@/lib/themes";
 import { eventPath } from "@/lib/eventPaths";
 import { ChromaKeyer } from "@/lib/chroma";
+import { loadSegmenter, PersonMask, segmentFrame } from "@/lib/segment";
+import { figureImage, figurePreviewUrl, placeFigure } from "@/lib/figures";
+import { computeGeometry } from "@/lib/geometry";
+
+/** The figure for a turn: the guest's choice; not chosen = the first one; "" = none. */
+function pickFigure(cfg: BoothConfig, id: string | null | undefined): Figure | null {
+  if (!cfg.figures_enabled) return null;
+  if (id === "") return null;
+  return cfg.figures.find((f) => f.id === id) ?? cfg.figures[0] ?? null;
+}
+
+/** Width ÷ height of a design's photo slot (the captured frame is centre-cropped to it). */
+function slotAspect(cfg: BoothConfig): number {
+  const s = computeGeometry(cfg).slots[0];
+  return s && s.h > 0 ? s.w / s.h : 16 / 9;
+}
+
+/** "no mask yet": the whole frame counts as person, i.e. the plain camera picture */
+const FULL_MASK: PersonMask = { data: new Uint8Array([255]), w: 1, h: 1 };
 import { backdropImage, findBackdrop } from "@/lib/backdrops";
 import CompositionCanvas from "@/components/CompositionCanvas";
 import { MAX_BLESSING, saveBlessingText, stampPolaroidBlessing, deletePhoto } from "@/lib/blessing";
@@ -89,6 +108,7 @@ export default function BoothPage() {
   const [prompt, setPrompt] = useState<string | null>(null);   // this shot's instruction (tablet + guest's phone)
   const [stage, setStage] = useState<"instruction" | "countdown">("instruction"); // inside a shot
   const [runBackdrop, setRunBackdrop] = useState<string | null>(null); // backdrop of the session being shot
+  const [runFigure, setRunFigure] = useState<Figure | null>(null);       // cardboard figure of the session being shot
   const [runEntry, setRunEntry] = useState<string | null>(null); // queue turn being shot
   const boothId = useRef(Math.random().toString(36).slice(2, 12)).current;
   const previewRef = useRef<HTMLCanvasElement>(null);           // green-screen live preview
@@ -298,11 +318,17 @@ export default function BoothPage() {
   };
 
   // ---------- capture one frame (un-mirrored); with the green screen it is composited at full resolution ----------
-  const capture = (keyed: { keyer: ChromaKeyer } | null): Img | null => {
+  const capture = (keyed: { keyer: ChromaKeyer; seg?: Awaited<ReturnType<typeof loadSegmenter>> | null; ai?: boolean } | null): Img | null => {
     const v = videoRef.current;
     if (!v || !v.videoWidth) return null;
     const w = v.videoWidth, h = v.videoHeight;
     if (keyed) {
+      // AI mode: find the people in exactly this frame (no green screen)
+      if (keyed.ai) {
+        let mask: PersonMask | null = null;
+        try { mask = keyed.seg ? segmentFrame(keyed.seg, v, null) : null; } catch (e) { console.warn("segment failed", e); }
+        keyed.keyer.setMask(mask ?? FULL_MASK);
+      } else keyed.keyer.setMask(null);
       if (keyed.keyer.render(v, w, h)) return keyed.keyer.snapshot();
       console.warn("chroma: GPU context lost, capturing the raw frame"); // never lose the shot
     }
@@ -372,7 +398,7 @@ export default function BoothPage() {
   /** Starts a full session; resolves false when the booth could not start one right now. */
   const runSession = useCallback(async (
     requested?: LayoutMode, queueEntryId: string | null = null,
-    opts: { backdropId?: string | null; message?: string | null } = {},
+    opts: { backdropId?: string | null; message?: string | null; figureId?: string | null } = {},
   ): Promise<boolean> => {
     const live = configRef.current;
     if (busyRef.current || !live) return false;
@@ -391,7 +417,7 @@ export default function BoothPage() {
       const prompts = pickPrompts(live.prompts, n); // different instruction for every shot, no repeats
       const caps: Img[] = [];
       // green screen: prepare the full-resolution compositor with the guest's backdrop
-      let keyed: { keyer: ChromaKeyer } | null = null;
+      let keyed: { keyer: ChromaKeyer; seg?: Awaited<ReturnType<typeof loadSegmenter>> | null; ai?: boolean } | null = null;
       if (live.chroma_enabled) {
         const bd = findBackdrop(live.backdrops, opts.backdropId);
         if (bd) {
@@ -400,11 +426,18 @@ export default function BoothPage() {
             const k = captureKeyer.current;
             k.setBackdrop(await backdropImage(bd, live.logo_text));
             k.setParams({ keyColor: live.chroma_key_color, similarity: live.chroma_similarity, smoothness: live.chroma_smoothness, spill: live.chroma_spill, realism: live.realism });
-            keyed = { keyer: k };
+            const ai = live.chroma_mode === "ai";
+            // the AI model is normally warm already (the live preview loaded it); never wait more than a few seconds
+            const seg = ai ? await Promise.race([loadSegmenter(), sleep(6000).then(() => null)]).catch(() => null) : null;
+            keyed = { keyer: k, seg, ai };
             setRunBackdrop(bd.id);
           } catch (e) { console.warn("chroma unavailable", e); }
         }
       }
+      // the cardboard figure the guests pose with (stands in every shot)
+      const fig = pickFigure(live, opts.figureId);
+      const figImg = fig ? await figureImage(fig, live).catch(() => null) : null;
+      setRunFigure(fig && figImg ? fig : null);
       setResult((r) => { if (r) URL.revokeObjectURL(r.localUrl); return null; });
       setThumbs([]);
       setRunLayout(layout);
@@ -425,8 +458,9 @@ export default function BoothPage() {
           await sleep(1000);
         }
         setCount(null);
-        const cap = capture(keyed);
-        if (!cap) throw new Error("המצלמה עוד לא מוכנה");
+        const raw = capture(keyed);
+        if (!raw) throw new Error("המצלמה עוד לא מוכנה");
+        const cap = fig && figImg ? placeFigure(raw, figImg, fig.side, fig.scale, slotAspect(cfg)) : raw;
         shutter();
         setFlash((f) => f + 1);
         caps.push(cap);
@@ -569,7 +603,7 @@ export default function BoothPage() {
     if (!mine) return;
     // the guest's blessing draft is private: readable only while their own turn is shooting
     const message = row.pending_message ?? await fetchShootingMessage(row.id);
-    const started = await runSession(row.layout_mode ?? undefined, row.id, { backdropId: row.backdrop_id, message });
+    const started = await runSession(row.layout_mode ?? undefined, row.id, { backdropId: row.backdrop_id, message, figureId: row.figure_id ?? null });
     if (!started) handledRef.current.delete(row.id); // booth busy → picked up again on the next refresh
   });
   useEffect(() => {
@@ -643,6 +677,12 @@ export default function BoothPage() {
     try { previewKeyer.current ??= new ChromaKeyer(canvas); } catch { return; }
     const k = previewKeyer.current;
     k.mirrorVideo = true; // guests see themselves like a mirror; the circus sign stays readable
+    // AI mode (no green screen): load the person detector; until it is ready the plain camera shows
+    const ai = cfg.chroma_mode === "ai";
+    let seg: Awaited<ReturnType<typeof loadSegmenter>> | null = null;
+    let prevMask: PersonMask | null = null;
+    k.setMask(ai ? FULL_MASK : null);
+    if (ai) loadSegmenter().then((s) => { if (alive) seg = s; }).catch((e) => console.warn("AI background unavailable", e));
     k.setParams({ keyColor: cfg.chroma_key_color, similarity: cfg.chroma_similarity, smoothness: cfg.chroma_smoothness, spill: cfg.chroma_spill, realism: cfg.realism });
     const bd = findBackdrop(cfg.backdrops, previewBackdropId);
     if (bd) backdropImage(bd, cfg.logo_text).then((img) => {
@@ -675,11 +715,31 @@ export default function BoothPage() {
       if (hasRvfc && !fresh && now - last < 120) return;
       fresh = false; last = now;
       const scale = Math.min(1, 1280 / v.videoWidth); // preview at ≤1280px wide keeps the iPad cool
+      if (ai && seg) {
+        try { prevMask = segmentFrame(seg, v, prevMask) ?? prevMask; } catch { /* keep the last mask */ }
+        k.setMask(prevMask ?? FULL_MASK);
+      }
       k.render(v, v.videoWidth, v.videoHeight, Math.round(v.videoWidth * scale), Math.round(v.videoHeight * scale));
     };
     raf = requestAnimationFrame(loop);
     return () => { alive = false; cancelAnimationFrame(raf); if (vfc) video?.cancelVideoFrameCallback?.(vfc); };
-  }, [previewOn, previewBackdropId, config?.chroma_key_color, config?.chroma_similarity, config?.chroma_smoothness, config?.chroma_spill, config?.realism, config?.logo_text, config?.backdrops]);
+  }, [previewOn, previewBackdropId, config?.chroma_mode, config?.chroma_key_color, config?.chroma_similarity, config?.chroma_smoothness, config?.chroma_spill, config?.realism, config?.logo_text, config?.backdrops]);
+
+  // ---------- the figure shown next to the guests in the live view ----------
+  const shownFigure = !config ? null
+    : phase === "shooting" ? runFigure
+    : phase === "ready" ? (queueOn ? (queueActive ? pickFigure(config, queueActive.figure_id) : null) : pickFigure(config, null))
+    : null;
+  const [figureUrl, setFigureUrl] = useState<{ id: string; url: string } | null>(null);
+  const figKey = shownFigure ? `${shownFigure.id}|${shownFigure.src}` : null;
+  useEffect(() => {
+    const cfg = configRef.current;
+    if (!shownFigure || !figKey || !cfg) return;
+    let alive = true;
+    figurePreviewUrl(shownFigure, cfg).then((url) => { if (alive) setFigureUrl({ id: figKey, url }); }).catch(() => {});
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed by figKey (the figure object is rebuilt on every render)
+  }, [figKey, config?.celebrant_name, config?.accent_color]);
 
   // tell the remote what the booth is doing (on change + heartbeat for late joiners)
   const layouts = config?.enabled_layouts ?? [];
@@ -710,6 +770,9 @@ export default function BoothPage() {
   const attract = phase === "ready" && !queueActive;
   const showCamera = (phase === "ready" && !attract) || (phase === "shooting" && stage === "countdown");
   const chroma = config.chroma_enabled;
+  const viewLayout = phase === "shooting" ? runLayout : (queueActive?.layout_mode && isLayout(queueActive.layout_mode) ? queueActive.layout_mode : selected);
+  const figureView = shownFigure && figureUrl?.id === `${shownFigure.id}|${shownFigure.src}`
+    ? { ...shownFigure, url: figureUrl.url, aspect: viewLayout ? slotAspect(resolveLayout(config, viewLayout)) : 16 / 9 } : null;
 
   return (
     <main ref={mainRef} id="booth-root" className="event-theme event-glow fixed inset-x-0 top-0 h-dvh select-none overflow-hidden" style={{ touchAction: "manipulation" }}>
@@ -721,6 +784,19 @@ export default function BoothPage() {
       {chroma && (
         <canvas ref={previewRef} aria-hidden
           className={`absolute inset-0 size-full object-cover transition-opacity duration-500 ${showCamera ? "opacity-100" : "opacity-0"}`} />
+      )}
+
+      {/* the cardboard figure standing next to the guests, live (the final photo gets the same figure) */}
+      {figureView && showCamera && (
+        // eslint-disable-next-line @next/next/no-img-element -- generated cutout (data URL)
+        <img src={figureView.url} alt="" aria-hidden
+          className="pointer-events-none absolute bottom-0 z-[4] w-auto object-contain object-bottom drop-shadow-[0_1.5vh_2vh_rgba(0,0,0,.45)]"
+          style={{
+            // same place as in the photo: inside the part of the frame the design keeps (centre crop)
+            [figureView.side === "left" ? "left" : "right"]: `calc(50% - min(50%, ${(figureView.aspect * 50).toFixed(1)}vh) + min(5vw, ${(figureView.aspect * 5).toFixed(1)}vh))`,
+            height: `${Math.round(94 * Math.max(0.4, Math.min(1.3, figureView.scale)))}%`,
+            maxWidth: `calc(min(100vw, ${(figureView.aspect * 100).toFixed(1)}vh) * 0.45)`,
+          }} />
       )}
 
       {/* scrim over the camera: soft vignette + top/bottom fades in the event colour, so text stays legible */}

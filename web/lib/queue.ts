@@ -21,6 +21,7 @@ export interface QueueState {
   server_now?: string;
   layout_mode?: string | null;
   backdrop_id?: string | null;
+  figure_id?: string | null;
   pending_message?: string | null;
 }
 
@@ -36,12 +37,13 @@ export interface QueueRow {
   turn_expires_at: string | null;
   shooting_started_at: string | null;
   backdrop_id: string | null;
+  figure_id?: string | null;
   /** Never delivered by select/Realtime (column is private in Postgres); use fetchShootingMessage(). Kept for compatibility. */
   pending_message?: string | null;
 }
 
 /** Exactly the columns anon may SELECT (schema.sql column grants). pending_message is private: a guest's blessing draft. */
-export const QUEUE_COLUMNS = "id,name,status,layout_mode,session_id,created_at,activated_at,turn_expires_at,shooting_started_at,backdrop_id";
+export const QUEUE_COLUMNS = "id,name,status,layout_mode,session_id,created_at,activated_at,turn_expires_at,shooting_started_at,backdrop_id,figure_id";
 
 const TOKEN_KEY = "booth_queue_token";
 
@@ -90,6 +92,12 @@ export async function fetchQueueStatus(token: string): Promise<QueueState> {
 }
 
 /** Change design / backdrop, or save the blessing written while waiting (undefined fields stay as they are). */
+/** The guest's cardboard figure ("" = none). */
+export async function setQueueFigure(token: string, figure: string) {
+  const { error } = await supabase().rpc("queue_set_figure", { p_token: token, p_figure: figure });
+  if (error) throw new Error(hebrew(error));
+}
+
 export async function updateQueue(token: string, patch: { layout?: LayoutMode; backdrop?: string; message?: string }) {
   const { error } = await supabase().rpc("queue_update", {
     p_token: token, p_layout: patch.layout ?? null, p_backdrop: patch.backdrop ?? null, p_message: patch.message ?? null,

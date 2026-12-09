@@ -1427,3 +1427,60 @@ language sql security definer set search_path = '' as $$
   select exists (select 1 from d)
 $$;
 grant execute on function public.guest_photo_delete(text) to anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- 23. Background without a green screen (AI person detection) and cardboard figures to pose with.
+-- ---------------------------------------------------------------------
+alter table public.booth_config add column if not exists chroma_mode text not null default 'green';
+alter table public.booth_config drop constraint if exists booth_config_chroma_mode_check;
+alter table public.booth_config add constraint booth_config_chroma_mode_check check (chroma_mode in ('green','ai'));
+alter table public.booth_config add column if not exists figures_enabled boolean not null default false;
+alter table public.booth_config add column if not exists figures jsonb not null default
+  '[{"id":"footballer","name":"כוכב הכדורגל","src":"builtin:footballer","side":"right","scale":1},
+    {"id":"ringmaster","name":"מנהל הקרקס","src":"builtin:ringmaster","side":"right","scale":1}]'::jsonb;
+alter table public.booth_config drop constraint if exists booth_config_figures_check;
+alter table public.booth_config add constraint booth_config_figures_check check (jsonb_typeof(figures) = 'array' and pg_column_size(figures) < 8192);
+
+-- the guest picks a figure on their phone ('' = none); validated against the event's list
+alter table public.booth_queue add column if not exists figure_id text;
+grant select (figure_id) on public.booth_queue to anon, authenticated;
+
+create or replace function public.queue_set_figure(p_token uuid, p_figure text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v_event int; v_ok text;
+begin
+  select q.event_id into v_event from public.booth_queue q join public.booth_queue_tokens k on k.entry_id = q.id
+   where k.token = p_token and q.status in ('waiting','active');
+  if v_event is null then return; end if;
+  if coalesce(p_figure, '') = '' then v_ok := '';
+  else
+    select f ->> 'id' into v_ok from public.booth_config c, jsonb_array_elements(c.figures) f
+     where c.id = v_event and f ->> 'id' = p_figure limit 1;
+    if v_ok is null then return; end if;
+  end if;
+  update public.booth_queue q set figure_id = v_ok
+    from public.booth_queue_tokens k where k.entry_id = q.id and k.token = p_token;
+end $$;
+grant execute on function public.queue_set_figure(uuid, text) to anon, authenticated;
+
+
+-- the phone also needs the chosen figure
+create or replace function public.queue_status(p_token uuid) returns json
+language plpgsql security definer set search_path = '' as $$
+declare e public.booth_queue; v_ahead int; v_busy boolean; v_current text;
+begin
+  select q.* into e from public.booth_queue q
+    join public.booth_queue_tokens k on k.entry_id = q.id where k.token = p_token;
+  if not found then return json_build_object('status', 'unknown'); end if;
+  perform public.queue_tick(e.event_id);
+  select q.* into e from public.booth_queue q where q.id = e.id;
+  select count(*) into v_ahead from public.booth_queue where event_id = e.event_id and status = 'waiting' and created_at < e.created_at;
+  select exists (select 1 from public.booth_queue where event_id = e.event_id and status in ('active','shooting') and id <> e.id) into v_busy;
+  select name into v_current from public.booth_queue where event_id = e.event_id and status in ('active','shooting') order by activated_at desc limit 1;
+  return json_build_object(
+    'entry_id', e.id, 'status', e.status, 'name', e.name, 'event_id', e.event_id,
+    'ahead', v_ahead + case when v_busy and e.status = 'waiting' then 1 else 0 end,
+    'turn_expires_at', e.turn_expires_at, 'session_id', e.session_id,
+    'current_name', v_current, 'server_now', now(),
+    'layout_mode', e.layout_mode, 'backdrop_id', e.backdrop_id, 'pending_message', e.pending_message, 'figure_id', e.figure_id);
+end $$;
