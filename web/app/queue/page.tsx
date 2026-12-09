@@ -9,10 +9,10 @@ import { useBoothConfig, useThemeVars } from "@/lib/hooks";
 import { supabase } from "@/lib/supabase";
 import { beep, unlockAudio } from "@/lib/beep";
 import { backdropThumb, findBackdrop } from "@/lib/backdrops";
-import { BoothStatus, EV_QUEUE_POKE, EV_STATUS, queuePokePayload, REMOTE_CHANNEL } from "@/lib/remote";
+import { BoothStatus, EV_CHECKIN, EV_QUEUE_POKE, EV_STATUS, queuePokePayload, REMOTE_CHANNEL } from "@/lib/remote";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import {
-  claimTurn, fetchQueueStatus, fetchTurnChoices, TURN_PICS, WrongPicture, joinQueue, leaveQueue, QUEUE_COLUMNS, QueueRow, QueueState, saveToken, updateQueue, useQueueToken,
+  claimTurn, fetchQueueStatus, fetchTurnPic, TURN_PICS, joinQueue, leaveQueue, QUEUE_COLUMNS, QueueRow, QueueState, saveToken, updateQueue, useQueueToken,
 } from "@/lib/queue";
 import CircusLogo from "@/components/circus/CircusLogo";
 import KeyboardHint from "@/components/circus/KeyboardHint";
@@ -109,8 +109,7 @@ export default function QueuePage() {
   const [msg, setMsg] = useState<string | null>(null);   // blessing draft (null = untouched → show the saved one)
   const [msgSaved, setMsgSaved] = useState(false);
   const [showBless, setShowBless] = useState(false);
-  const [choices, setChoices] = useState<number[] | null>(null); // "be at the booth" pictures for our turn
-  const [wrong, setWrong] = useState(0);
+  const [turnPic, setTurnPic] = useState<{ pic: number; checked_in: boolean } | null>(null); // "check in at the tablet"
   const lastStatus = useRef<string | null>(null);
   const blessRef = useRef<HTMLTextAreaElement>(null);
   const savingMsg = useRef(false);
@@ -125,11 +124,15 @@ export default function QueuePage() {
         const s = await fetchQueueStatus(token);
         if (!alive) return;
         setState(s);
+        // our turn: which picture to tap on the tablet, and whether it already checked us in
+        setTurnPic(s.status === "active" ? await fetchTurnPic(token) : null);
+        if (!alive) return;
         if (s.server_now) setClockSkew(new Date(s.server_now).getTime() - Date.now());
         setErr(null);
       } catch (e) { if (alive) setErr((e as Error).message); }
     };
     load();
+    statusReloadRef.current = () => { load(); };
     // poll only while visible; slower once Realtime pushes changes
     const t = setInterval(() => {
       if (document.visibilityState !== "visible") return;
@@ -168,6 +171,7 @@ export default function QueuePage() {
   // live shoot progress from the booth: instruction, countdown, "2 of 4" (+ used to poke the booth on "צלמו!")
   const remoteRef = useRef<RealtimeChannel | null>(null);
   const myEntryRef = useRef<string | null>(null);
+  const statusReloadRef = useRef<(() => void) | null>(null);
   const myBoothRef = useRef<string | null>(null);
   useEffect(() => { myEntryRef.current = state?.entry_id ?? null; }, [state?.entry_id]);
   useEffect(() => {
@@ -181,6 +185,10 @@ export default function QueuePage() {
         if (p.booth && myBoothRef.current && p.booth !== myBoothRef.current) return;
         if (p.booth) myBoothRef.current = p.booth;
         setBooth(p);
+      })
+      // the tablet checked us in (or the picture changed): refresh now instead of at the next poll
+      .on("broadcast", { event: EV_CHECKIN }, ({ payload }) => {
+        if ((payload as { entry?: string })?.entry === myEntryRef.current) statusReloadRef.current?.();
       })
       .subscribe();
     remoteRef.current = ch;
@@ -221,13 +229,13 @@ export default function QueuePage() {
     return () => clearInterval(t);
   }, [status]);
 
-  // our turn: get the pictures to choose from (only if the "be at the booth" check is on)
+  // checked in at the tablet → a happy buzz, the shutter is unlocked
+  const checkedIn = !!turnPic?.checked_in;
   useEffect(() => {
-    if (!token || status !== "active") return;
-    let alive = true;
-    fetchTurnChoices(token).then((c) => { if (alive) setChoices(c); });
-    return () => { alive = false; };
-  }, [token, status, wrong]);
+    if (!checkedIn) return;
+    navigator.vibrate?.([80, 60, 160]);
+    beep(880, 160, 0.3);
+  }, [checkedIn]);
 
   // done → open the photo right here
   useEffect(() => {
@@ -310,11 +318,7 @@ export default function QueuePage() {
       }
       setState((s) => (s ? { ...s, status: "shooting" } : s));
     } catch (e) {
-      if (e instanceof WrongPicture) {
-        navigator.vibrate?.([60, 60, 60]);
-        setErr(t("q_pick_wrong"));
-        if (e.reshuffled) setWrong((n) => n + 1); // the tablet shows a new picture → new options
-      } else setErr((e as Error).message);
+      setErr((e as Error).message);
     } finally { setBusy(false); }
   };
 
@@ -477,23 +481,19 @@ export default function QueuePage() {
               <p className="text-[2.4rem] font-black leading-tight">{t("q_turn_title")}</p>
               <p className="text-lg" style={{ color: "var(--ink)" }}>{t("q_turn_sub")}</p>
             </div>
-            {choices ? (
+            {turnPic && !turnPic.checked_in ? (
+              // check in at the tablet first: show the picture to tap there
               <div className="w-full space-y-3">
                 <p className="text-xl font-black">{t("q_pick_title")}</p>
-                <div className="grid grid-cols-2 gap-4 px-2">
-                  {choices.map((c) => (
-                    <button key={`${wrong}-${c}`} onClick={() => shoot(c)} disabled={busy} aria-label={TURN_PICS[c]}
-                      className="animate-breathe flex aspect-square items-center justify-center rounded-full text-[min(20vw,5.5rem)] leading-none transition active:scale-90 disabled:opacity-60"
-                      style={{
-                        background: "radial-gradient(circle at 35% 30%, #fff, color-mix(in srgb, var(--accent) 25%, #fff) 70%)",
-                        boxShadow: "0 0 0 6px var(--accent), 0 18px 34px -14px rgb(0 0 0 / .5)",
-                      }}>
-                      {busy ? <Loader2 className="size-12 animate-spin" style={{ color: "var(--accent-deep)" }} /> : TURN_PICS[c]}
-                    </button>
-                  ))}
+                <div key={turnPic.pic} className="animate-bounce-in mx-auto flex size-[min(62vw,15rem)] items-center justify-center rounded-full text-[min(34vw,8.5rem)] leading-none"
+                  style={{ background: "radial-gradient(circle at 35% 30%, #fff, color-mix(in srgb, var(--accent) 25%, #fff) 70%)", boxShadow: "0 0 0 8px var(--accent), 0 22px 40px -14px rgb(0 0 0 / .5)" }}
+                  role="img" aria-label={TURN_PICS[turnPic.pic]}>
+                  {TURN_PICS[turnPic.pic]}
                 </div>
               </div>
             ) : (
+            <>
+            {turnPic?.checked_in && <p className="animate-pop text-xl font-black">{t("q_checked")}</p>}
             <div className="relative my-2">
               <span aria-hidden className="animate-ring absolute inset-0 rounded-full" style={{ boxShadow: "0 0 0 8px var(--accent)" }} />
               <span aria-hidden className="animate-ring absolute inset-0 rounded-full [animation-delay:1.3s]" style={{ boxShadow: "0 0 0 8px var(--accent)" }} />
@@ -508,6 +508,7 @@ export default function QueuePage() {
                 <span className="text-[2.8rem] font-black leading-none">{t("q_shutter")}</span>
               </button>
             </div>
+            </>
             )}
             <p className="text-sm font-semibold" style={{ color: "var(--ink)" }}>
               {myLayout ? layoutLabel(myLayout) : ""}{myBackdrop ? ` · ${myBackdrop.name}` : ""}

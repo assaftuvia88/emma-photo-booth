@@ -113,9 +113,34 @@ export async function claimTurn(token: string, layout?: LayoutMode, choice?: num
   if (error || !data) throw new Error(hebrew(error));
   const w = data as { error?: string; reshuffled?: boolean };
   if (w.error === "wrong_code") throw new WrongPicture(!!w.reshuffled);
+  if (w.error === "not_checked_in") throw new Error("קודם לחצו במסך הגדול על הציור שמופיע לכם 👀");
   if (w.error) throw new Error(hebrew({ message: w.error })); // too_many_misses: the turn was forfeited
   const d = data as { entry_id: string; layout: string };
   return { entry_id: d.entry_id, layout: isLayout(d.layout) ? d.layout : "collage_2x2" };
+}
+
+/** Phone: the picture to look for on our turn, and whether the tablet already checked us in (null = no check). */
+export async function fetchTurnPic(token: string): Promise<{ pic: number; checked_in: boolean } | null> {
+  const { data, error } = await supabase().rpc("queue_turn_pic", { p_token: token });
+  const d = data as { pic?: unknown; checked_in?: unknown } | null;
+  if (error || !d || typeof d.pic !== "number") return null;
+  return { pic: d.pic, checked_in: d.checked_in === true };
+}
+
+/** Tablet: the 2 pictures to offer for the active turn (null = no check). */
+export async function fetchCheckinOptions(entryId: string): Promise<{ options: number[]; checked_in: boolean } | null> {
+  const { data, error } = await supabase().rpc("queue_checkin_options", { p_entry: entryId });
+  const d = data as { options?: unknown; checked_in?: unknown } | null;
+  if (error || !d || !Array.isArray(d.options)) return null;
+  return { options: (d.options as unknown[]).filter((n): n is number => typeof n === "number"), checked_in: d.checked_in === true };
+}
+
+/** Tablet: the guest tapped a picture. */
+export async function checkIn(entryId: string, choice: number): Promise<"ok" | "wrong" | "forfeit" | "inactive"> {
+  const { data, error } = await supabase().rpc("queue_checkin", { p_entry: entryId, p_choice: choice });
+  if (error) throw new Error(error.message);
+  const e = (data as { error?: string } | null)?.error;
+  return !e ? "ok" : e === "wrong_code" ? "wrong" : e === "too_many_misses" ? "forfeit" : "inactive";
 }
 
 /** Phone: the 4 pictures to choose from on our turn (null = no check needed). */

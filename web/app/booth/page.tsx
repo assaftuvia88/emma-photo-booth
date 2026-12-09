@@ -15,8 +15,8 @@ import { makeGif } from "@/lib/gif";
 import { beep, shutter, unlockAudio } from "@/lib/beep";
 import { useBoothConfig, useThemeVars } from "@/lib/hooks";
 import { BUCKET, supabase } from "@/lib/supabase";
-import { BoothPhase, BoothStatus, EV_QUEUE_POKE, EV_STATUS, EV_TRIGGER, REMOTE_CHANNEL } from "@/lib/remote";
-import { fetchShootingMessage, fetchTurnCode, finishTurn, lockTurn, TURN_PICS, QUEUE_COLUMNS, QueueRow, tickQueue } from "@/lib/queue";
+import { BoothPhase, BoothStatus, EV_CHECKIN, EV_QUEUE_POKE, EV_STATUS, EV_TRIGGER, REMOTE_CHANNEL } from "@/lib/remote";
+import { checkIn, fetchCheckinOptions, fetchShootingMessage, finishTurn, lockTurn, TURN_PICS, QUEUE_COLUMNS, QueueRow, tickQueue } from "@/lib/queue";
 
 /** Keys sent by Bluetooth presentation clickers / page-turner remotes. */
 const TRIGGER_KEYS = new Set(["Enter", " ", "Spacebar", "ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown", "PageDown", "PageUp"]);
@@ -498,7 +498,9 @@ export default function BoothPage() {
   const t = makeT(config);
   const [queueActive, setQueueActive] = useState<QueueRow | null>(null);
   const [queueWaiting, setQueueWaiting] = useState(0);
-  const [turnCode, setTurnCode] = useState<number | null>(null); // picture the guest must pick on the phone
+  // check-in at the tablet: 2 pictures for the active guest (null = no check)
+  const [checkin, setCheckin] = useState<{ entry: string; options: number[]; checked_in: boolean } | null>(null);
+  const [checkinMsg, setCheckinMsg] = useState<string | null>(null);
   const [clock, setClock] = useState(0);
   useLayoutEffect(() => { queueTurnRef.current = queueOn && !!queueActive; });
   const handledRef = useRef(new Set<string>());
@@ -537,9 +539,9 @@ export default function BoothPage() {
           if (current?.status === "shooting") onQueueShoot(current);
           // "be at the booth" check: show the picture of the active turn (it can change after 3 misses)
           if (current?.status === "active" && configRef.current?.proximity_check) {
-            const code = await fetchTurnCode(current.id);
-            if (alive) setTurnCode(code);
-          } else setTurnCode(null);
+            const o = await fetchCheckinOptions(current.id);
+            if (alive) setCheckin(o ? { entry: current.id, ...o } : null);
+          } else setCheckin(null);
         } while (again && alive);
       } finally { loading = false; }
     };
@@ -717,7 +719,19 @@ export default function BoothPage() {
           {camError && <CamError msg={camError} onRetry={() => { setCamError(null); startCamera(); }} />}
           {queueOn ? (
             // queue mode: the guest's phone is the button, so the tablet only shows whose turn it is / the join QR
-            queueActive ? <QueueCard t={t} pic={turnCode !== null ? TURN_PICS[turnCode] ?? null : null} active={queueActive} waiting={queueWaiting} secondsLeft={turnLeft} total={config.queue_turn_seconds} /> : null
+            queueActive ? <QueueCard t={t} checkin={checkin} checkinMsg={checkinMsg} onPick={async (c) => {
+              if (!checkin) return;
+              unlockAudio();
+              try {
+                const r = await checkIn(checkin.entry, c);
+                if (r === "ok") { beep(880, 140, 0.35); setCheckinMsg(null); }
+                else if (r === "wrong") { beep(220, 260, 0.3); setCheckinMsg(t("b_pick_wrong")); setTimeout(() => setCheckinMsg(null), 4000); }
+                else setCheckinMsg(null); // forfeited / not active: the next guest comes up
+              } catch { /* network: the guest simply taps again */ }
+              // tell that guest's phone right away (unlocks the shutter / shows the new picture)
+              chanRef.current?.send({ type: "broadcast", event: EV_CHECKIN, payload: { entry: checkin.entry } }).catch(() => {});
+              queueReloadRef.current?.();
+            }} active={queueActive} waiting={queueWaiting} secondsLeft={turnLeft} total={config.queue_turn_seconds} /> : null
           ) : layouts.length > 1 ? (
             <>
               <p className="glass animate-pop rounded-full px-8 py-2.5 text-[clamp(1.5rem,3.3vw,2.4rem)] font-black" style={{ color: "var(--ink)" }}>
@@ -881,7 +895,12 @@ function Sparkles() {
 }
 
 /** Queue mode, a guest holds the turn: their name, a big 60-second ring, and "press the button on your phone". */
-function QueueCard({ t, pic, active, waiting, secondsLeft, total }: { t: T; pic: string | null; active: QueueRow | null; waiting: number; secondsLeft: number | null; total: number }) {
+function QueueCard({ t, checkin, checkinMsg, onPick, active, waiting, secondsLeft, total }: {
+  t: T; checkin: { entry: string; options: number[]; checked_in: boolean } | null; checkinMsg: string | null;
+  onPick: (choice: number) => void; active: QueueRow | null; waiting: number; secondsLeft: number | null; total: number;
+}) {
+  const needPick = !!checkin && checkin.entry === active?.id && !checkin.checked_in && checkin.options.length > 0;
+  const picked = !!checkin && checkin.entry === active?.id && checkin.checked_in;
   const who = active?.name?.trim() || "האורחים הבאים";
   const frac = secondsLeft !== null && total > 0 ? Math.max(0, Math.min(1, secondsLeft / total)) : 1;
   return (
@@ -903,15 +922,25 @@ function QueueCard({ t, pic, active, waiting, secondsLeft, total }: { t: T; pic:
           <div className="text-start">
             <p className="text-[clamp(1.05rem,2vw,1.4rem)] font-bold" style={{ color: "var(--ink)" }}>{t("b_on_stage")}</p>
             <p className="text-[clamp(2.2rem,5.4vw,4rem)] font-black leading-none" style={{ color: "var(--text)" }}>{who}</p>
-            {!pic && <p className="mt-1.5 text-[clamp(1.3rem,2.7vw,2rem)] font-bold" style={{ color: "var(--ink)" }}>{t("b_press_phone")}</p>}
+            {!needPick && (
+              <p className="mt-1.5 text-[clamp(1.3rem,2.7vw,2rem)] font-bold" style={{ color: "var(--ink)" }}>{picked ? t("b_checked") : t("b_press_phone")}</p>
+            )}
           </div>
-          {/* "be at the booth": only people in front of the tablet see which picture to tap */}
-          {pic && (
-            <div className="flex flex-col items-center border-s-2 ps-[clamp(1rem,3vw,2rem)]" style={{ borderColor: "color-mix(in srgb, var(--accent) 35%, transparent)" }}>
-              <p className="text-[clamp(1.1rem,2.2vw,1.6rem)] font-black" style={{ color: "var(--ink)" }}>{t("b_pick")}</p>
-              <span key={pic} className="animate-bounce-in text-[clamp(4.5rem,13vh,8rem)] leading-none">{pic}</span>
-            </div>
-          )}
+        </div>
+      )}
+      {needPick && checkin && (
+        <div className="glass animate-pop flex flex-col items-center gap-[1.5vh] rounded-[2.25rem] px-[clamp(1.2rem,3vw,2.5rem)] py-[clamp(.8rem,2vh,1.3rem)]">
+          <p className="text-center text-[clamp(1.4rem,3vw,2.3rem)] font-black" style={{ color: "var(--text)" }}>{t("b_pick", { guest: who })}</p>
+          <div className="flex gap-[clamp(1.5rem,5vw,4rem)]">
+            {checkin.options.map((c) => (
+              <button key={`${checkin.entry}-${c}`} type="button" onClick={() => onPick(c)} aria-label={TURN_PICS[c]}
+                className="animate-bounce-in flex size-[clamp(8rem,22vh,12rem)] items-center justify-center rounded-full text-[clamp(5rem,14vh,8rem)] leading-none transition active:scale-90"
+                style={{ background: "radial-gradient(circle at 35% 30%, #fff, color-mix(in srgb, var(--accent) 25%, #fff) 70%)", boxShadow: "0 0 0 8px var(--accent), 0 22px 40px -14px rgb(0 0 0 / .55)" }}>
+                {TURN_PICS[c]}
+              </button>
+            ))}
+          </div>
+          {checkinMsg && <p role="alert" className="animate-pop text-[clamp(1.1rem,2.2vw,1.6rem)] font-black text-rose-700">{checkinMsg}</p>}
         </div>
       )}
       {waiting > 0 && (

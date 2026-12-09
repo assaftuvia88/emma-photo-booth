@@ -924,3 +924,99 @@ revoke all on function public.queue_claim(uuid, text, smallint)    from public;
 grant execute on function public.queue_turn_code(uuid)             to anon, authenticated;
 grant execute on function public.queue_turn_choices(uuid)          to anon, authenticated;
 grant execute on function public.queue_claim(uuid, text, smallint) to anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- 16. Check-in at the tablet (replaces §15's "pick on the phone"): when the turn starts the PHONE
+--     shows one picture; the TABLET shows the guest's name + 2 pictures; tapping the matching one
+--     on the tablet checks the guest in and only then the phone's shutter works.
+--     1st miss → a new picture; 2nd miss → the turn passes to the next guest.
+-- ---------------------------------------------------------------------
+alter table public.booth_queue add column if not exists checked_in boolean not null default false;
+
+create or replace function public.queue_set_turn_code() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if new.status = 'active' and (tg_op = 'INSERT' or old.status is distinct from 'active') then
+    new.turn_code := floor(random() * 8)::smallint;
+    new.code_misses := 0;
+    new.checked_in := false;
+  end if;
+  return new;
+end $$;
+
+-- phone (owner only, by token): the picture to look for + whether the tablet already checked us in
+create or replace function public.queue_turn_pic(p_token uuid) returns json
+language sql stable security definer set search_path = '' as $$
+  select json_build_object('pic', q.turn_code, 'checked_in', q.checked_in)
+    from public.booth_queue q join public.booth_queue_tokens k on k.entry_id = q.id
+   where k.token = p_token and q.status = 'active'
+     and coalesce((select proximity_check from public.booth_config where id = 1), true)
+$$;
+
+-- tablet: two pictures (the right one + one other), stable order for this picture
+create or replace function public.queue_checkin_options(p_entry uuid) returns json
+language sql stable security definer set search_path = '' as $$
+  with e as (
+    select q.id, q.turn_code, q.checked_in from public.booth_queue q
+     where q.id = p_entry and q.status = 'active' and q.turn_code is not null),
+  other as (
+    select c::smallint as c from e, generate_series(0, 7) c
+     where c <> e.turn_code order by md5(e.id::text || c || e.turn_code) limit 1),
+  pick as (select turn_code as c from e union all select c from other)
+  select json_build_object(
+    'options', (select json_agg(p.c order by md5((select id::text || turn_code from e) || p.c)) from pick p),
+    'checked_in', (select checked_in from e))
+  where exists (select 1 from e)
+$$;
+
+-- tablet: the guest taps a picture
+create or replace function public.queue_checkin(p_entry uuid, p_choice smallint) returns json
+language plpgsql security definer set search_path = '' as $$
+declare e public.booth_queue;
+begin
+  select q.* into e from public.booth_queue q where q.id = p_entry for update;
+  if not found or e.status <> 'active' then return json_build_object('error', 'not_active'); end if;
+  if e.checked_in or p_choice = e.turn_code then
+    update public.booth_queue set checked_in = true where id = e.id;
+    return json_build_object('ok', true);
+  end if;
+  if e.code_misses + 1 >= 2 then
+    update public.booth_queue set status = 'skipped', finished_at = now(), code_misses = e.code_misses + 1 where id = e.id;
+    perform public.queue_tick();
+    return json_build_object('error', 'too_many_misses');
+  end if;
+  update public.booth_queue
+     set turn_code = (e.turn_code + 1 + floor(random() * 7)::int) % 8, code_misses = e.code_misses + 1
+   where id = e.id;
+  return json_build_object('error', 'wrong_code');
+end $$;
+
+-- the phone's shutter works only after the tablet check-in (when the check is on)
+create or replace function public.queue_claim(p_token uuid, p_layout text default null, p_choice smallint default null)
+returns json language plpgsql security definer set search_path = '' as $$
+declare e public.booth_queue; v_layouts jsonb; v_layout text; v_check boolean;
+begin
+  perform public.queue_tick();
+  select q.* into e from public.booth_queue q
+    join public.booth_queue_tokens k on k.entry_id = q.id where k.token = p_token for update of q;
+  if not found or e.status <> 'active' then
+    raise exception 'not_your_turn' using errcode = 'P0001';
+  end if;
+  select coalesce(proximity_check, true), enabled_layouts into v_check, v_layouts from public.booth_config where id = 1;
+  if v_check and e.turn_code is not null and not e.checked_in then
+    return json_build_object('error', 'not_checked_in');
+  end if;
+  v_layout := case when p_layout is not null and v_layouts ? p_layout then p_layout
+                   when e.layout_mode is not null and v_layouts ? e.layout_mode then e.layout_mode
+                   else v_layouts ->> 0 end;
+  update public.booth_queue set status = 'shooting', shooting_started_at = now(), layout_mode = v_layout
+   where id = e.id;
+  return json_build_object('entry_id', e.id, 'layout', v_layout);
+end $$;
+
+revoke all on function public.queue_turn_pic(uuid)                from public;
+revoke all on function public.queue_checkin_options(uuid)         from public;
+revoke all on function public.queue_checkin(uuid, smallint)       from public;
+grant execute on function public.queue_turn_pic(uuid)             to anon, authenticated;
+grant execute on function public.queue_checkin_options(uuid)      to anon, authenticated;
+grant execute on function public.queue_checkin(uuid, smallint)    to anon, authenticated;

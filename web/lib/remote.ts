@@ -8,6 +8,8 @@ export const EV_STATUS = "booth-status";
  * queue and starts when the row really is `shooting` in the database.
  */
 export const EV_QUEUE_POKE = "queue-poke";
+/** tablet → phones: a guest checked in (or missed) at the tablet; payload { entry } — that phone refreshes now */
+export const EV_CHECKIN = "queue-checkin";
 
 /** Payload of `EV_QUEUE_POKE` (phone → booth). */
 export interface QueuePokePayload {
