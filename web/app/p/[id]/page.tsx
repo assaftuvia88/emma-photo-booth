@@ -8,6 +8,7 @@ import KeyboardHint from "@/components/circus/KeyboardHint";
 import { BLESSING_FRAMES, FRAME_OPTIONS, GuestStyle, displayImage, normalizeConfig, PHOTO_SHAPES, PhotoSession, resolveLayout, SESSION_COLUMNS } from "@/lib/config";
 import PhotoPage, { POLAROID_STYLE_NAMES, PRINT_STYLE_NAMES, usesPolaroidRecipes } from "@/components/album/PhotoPage";
 import { makeT } from "@/lib/texts";
+import { eventPath } from "@/lib/eventPaths";
 import { useBoothConfig, useThemeVars } from "@/lib/hooks";
 import { supabase } from "@/lib/supabase";
 import { saveToGallery, shareImage } from "@/lib/download";
@@ -18,10 +19,11 @@ type View = "final" | "gif" | "raw";
 
 export default function GuestPage() {
   const { id } = useParams<{ id: string }>();
-  const { config } = useBoothConfig();
+  const [s, setS] = useState<PhotoSession | null>(null);
+  // the photo's own event (known once the row is loaded)
+  const { config } = useBoothConfig({ id: s ? s.event_id ?? 1 : null });
   useThemeVars(config);
   const t = makeT(config);
-  const [s, setS] = useState<PhotoSession | null>(null);
   const [missing, setMissing] = useState(false);
   const [view, setView] = useState<View>("final");
   const [busy, setBusy] = useState<string | null>(null);
@@ -96,7 +98,7 @@ export default function GuestPage() {
     <main className="event-theme event-glow flex min-h-dvh flex-col items-center justify-center gap-5 p-6 text-center">
       <span className="text-6xl">🤔</span>
       <p className="text-2xl font-black" style={{ color: "var(--ink)" }}>התמונה לא נמצאה</p>
-      <Link href="/album" className="btn btn-accent min-h-14 px-8 text-lg"><BookOpen className="size-5" /> לכל האלבום</Link>
+      <Link href="/" className="btn btn-accent min-h-14 px-8 text-lg"><BookOpen className="size-5" /> לדף הבית</Link>
     </main>
   );
   if (!s || !config || !template) return (
@@ -304,10 +306,10 @@ export default function GuestPage() {
           </section>
         )}
 
-        <Link href="/album" className="btn btn-ghost min-h-14 text-lg">
+        <Link href={eventPath(config.slug, "/album")} className="btn btn-ghost min-h-14 text-lg">
           <BookOpen className="size-5" /> {t("p_album")}
         </Link>
-        <Link href="/queue" className="btn btn-ghost min-h-14 text-lg">{t("p_again")}</Link>
+        <Link href={eventPath(config.slug, "/queue")} className="btn btn-ghost min-h-14 text-lg">{t("p_again")}</Link>
       </div>
     </main>
   );

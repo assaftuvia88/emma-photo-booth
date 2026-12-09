@@ -1,5 +1,6 @@
 "use client";
 import { prepareImage } from "@/lib/imagePrep";
+import { eventPath } from "@/lib/eventPaths";
 import { useRef, useState } from "react";
 import { Check, ImagePlus, Loader2, RotateCcw, Save, Trash2 } from "lucide-react";
 import { BackCover, FrontCover } from "@/components/album/Covers";
@@ -39,7 +40,7 @@ export default function CoverTab({ pin, saved }: { pin: string; saved: BoothConf
     try {
       const r = await fetch("/api/admin/config", {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ pin, config: { album_cover: cover } }),
+        body: JSON.stringify({ pin, event: saved.id, config: { album_cover: cover } }),
       });
       const d = await r.json().catch(() => ({ error: r.status === 413 ? "הקובץ גדול מדי" : `שגיאת שרת (${r.status}), נסו שוב` }));
       if (!r.ok) throw new Error(d.error);
@@ -88,7 +89,7 @@ export default function CoverTab({ pin, saved }: { pin: string; saved: BoothConf
               {busy ? <Loader2 className="size-5 animate-spin" /> : <Save className="size-5" />} שמירת הכריכה
             </button>
             <button onClick={() => setCover(base)} disabled={!dirty} className="btn border border-slate-200 bg-white text-slate-600" title="ביטול שינויים" aria-label="ביטול שינויים"><RotateCcw className="size-5" /></button>
-            <a href="/album" target="_blank" className="btn border border-slate-200 bg-white text-slate-600">צפייה באלבום</a>
+            <a href={eventPath(saved.slug, "/album")} target="_blank" className="btn border border-slate-200 bg-white text-slate-600">צפייה באלבום</a>
           </div>
           {msg && (
             <p className={`rounded-xl px-4 py-2 text-sm font-medium ${msg.ok ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>

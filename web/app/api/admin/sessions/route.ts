@@ -5,14 +5,15 @@ export const dynamic = "force-dynamic";
 
 const ID = /^[A-Za-z0-9_-]{8}$/;
 
-/** Admin list of all sessions. */
+/** Admin list of one event's sessions. */
 export async function PUT(req: Request) {
   try {
-    const { pin } = await req.json();
+    const { pin, event } = await req.json();
     if (!(await checkPin(pin))) return json({ error: "קוד שגוי" }, 401);
     const { data, error } = await supabaseAdmin()
       .from("photo_sessions")
       .select("*")
+      .eq("event_id", Number.isInteger(event) && event > 0 ? event : 1)
       .order("created_at", { ascending: false })
       .limit(2000);
     if (error) return json({ error: error.message }, 400);

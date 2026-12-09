@@ -3,6 +3,7 @@
  * Camera queue client. The line itself is decided by SECURITY DEFINER functions in Postgres
  * (supabase/schema.sql §6); a guest proves who they are with a secret token kept in localStorage.
  */
+import { DEFAULT_EVENT_SLUG } from "./eventPaths";
 import { useSyncExternalStore } from "react";
 import { isLayout, LayoutMode } from "./config";
 import { supabase } from "./supabase";
@@ -48,15 +49,17 @@ const TOKEN_KEY = "booth_queue_token";
    external store so the server render and the first client render agree (undefined = not known yet). */
 const listeners = new Set<() => void>();
 const subscribe = (cb: () => void) => { listeners.add(cb); return () => { listeners.delete(cb); }; };
-function loadToken(): string | null {
-  try { return localStorage.getItem(TOKEN_KEY); } catch { return null; }
+/** one place in line per event (the first event keeps the original key, so guests already in line stay there) */
+const tokenKey = (slug: string) => (slug === DEFAULT_EVENT_SLUG ? TOKEN_KEY : `${TOKEN_KEY}:${slug}`);
+function loadToken(slug: string): string | null {
+  try { return localStorage.getItem(tokenKey(slug)); } catch { return null; }
 }
-export function saveToken(t: string | null) {
-  try { if (t) localStorage.setItem(TOKEN_KEY, t); else localStorage.removeItem(TOKEN_KEY); } catch { /* private mode */ }
+export function saveToken(slug: string, t: string | null) {
+  try { if (t) localStorage.setItem(tokenKey(slug), t); else localStorage.removeItem(tokenKey(slug)); } catch { /* private mode */ }
   listeners.forEach((l) => l());
 }
-export function useQueueToken(): string | null | undefined {
-  return useSyncExternalStore<string | null | undefined>(subscribe, loadToken, () => undefined);
+export function useQueueToken(slug: string): string | null | undefined {
+  return useSyncExternalStore<string | null | undefined>(subscribe, () => loadToken(slug), () => undefined);
 }
 
 const HEBREW_ERRORS: Record<string, string> = {
@@ -72,11 +75,11 @@ function hebrew(e: { message?: string } | null): string {
   return key ? HEBREW_ERRORS[key] : "אין חיבור כרגע, נסו שוב";
 }
 
-export async function joinQueue(name: string, layout?: LayoutMode | null, backdrop?: string | null): Promise<{ token: string; entry_id: string }> {
-  const { data, error } = await supabase().rpc("queue_join", { p_name: name.slice(0, 40), p_layout: layout ?? null, p_backdrop: backdrop ?? null });
+export async function joinQueue(event: { id: number; slug: string }, name: string, layout?: LayoutMode | null, backdrop?: string | null): Promise<{ token: string; entry_id: string }> {
+  const { data, error } = await supabase().rpc("queue_join", { p_event: event.id, p_name: name.slice(0, 40), p_layout: layout ?? null, p_backdrop: backdrop ?? null });
   if (error || !data) throw new Error(hebrew(error));
   const d = data as { token: string; entry_id: string };
-  saveToken(d.token);
+  saveToken(event.slug, d.token);
   return d;
 }
 
@@ -94,9 +97,9 @@ export async function updateQueue(token: string, patch: { layout?: LayoutMode; b
   if (error) throw new Error(hebrew(error));
 }
 
-export async function leaveQueue(token: string) {
+export async function leaveQueue(slug: string, token: string) {
   await supabase().rpc("queue_leave", { p_token: token });
-  saveToken(null);
+  saveToken(slug, null);
 }
 
 /** The pictures of the "be at the booth" check (index = turn_code). */
@@ -179,6 +182,6 @@ export async function fetchShootingMessage(entryId: string): Promise<string | nu
 }
 
 /** Booth heartbeat: advances the line (expired turns, next guest). */
-export async function tickQueue() {
-  await supabase().rpc("queue_tick");
+export async function tickQueue(eventId: number) {
+  await supabase().rpc("queue_tick", { p_event: eventId });
 }

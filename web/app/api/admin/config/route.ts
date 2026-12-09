@@ -189,7 +189,8 @@ export async function POST(req: Request) {
 
     const patch = sanitize(body.config as Record<string, unknown>);
     // one PIN-checked RPC applies the patch (and the optional new PIN) atomically
-    const { data, error } = await sb.rpc("admin_update_config", { p_pin: body.pin, p_patch: patch, p_new_pin: newPin });
+    const event = Number.isInteger(body.event) && body.event > 0 ? body.event : 1;
+    const { data, error } = await sb.rpc("admin_update_config", { p_pin: body.pin, p_patch: patch, p_new_pin: newPin, p_event: event });
     const fail = rpcFailure(error, data);
     if (fail) return json({ error: fail.error }, fail.status);
     return json({ ok: true, config: data });

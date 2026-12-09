@@ -11,7 +11,8 @@ CLAUDE.md                     ← this file (rules for every agent)
 docs/ARCHITECTURE.md          ← contracts owned by the architect agent
 supabase/schema.sql           ← the single, idempotent SQL file (tables, RLS, Realtime, Storage)
 web/                          ← the Next.js app (all npm commands run here)
-  app/                        ← routes: /booth /remote /p/[id] /album /admin + /api/admin/*
+  app/                        ← routes: /e/[slug]/{booth,queue,queue/poster,album,remote} (one set per event), /p/[id], /admin + /api/admin/*
+                                (old /booth /queue /album /remote redirect to the first event, slug "emma")
   components/                 ← PinGate, CompositionCanvas, admin/*, album/*
   lib/                        ← config, geometry, compose (canvas renderer), gif, blessing, supabase clients
 ```

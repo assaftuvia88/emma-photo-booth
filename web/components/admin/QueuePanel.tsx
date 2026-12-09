@@ -7,7 +7,7 @@ import { QUEUE_COLUMNS, QueueRow } from "@/lib/queue";
 const STATUS_LABEL: Record<string, string> = { waiting: "ממתין/ה", active: "בתור עכשיו", shooting: "מצטלם/ת" };
 
 /** Live view of the camera queue with skip / clear controls. */
-export default function QueuePanel({ pin }: { pin: string }) {
+export default function QueuePanel({ pin, eventId }: { pin: string; eventId: number }) {
   const [rows, setRows] = useState<QueueRow[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -16,23 +16,23 @@ export default function QueuePanel({ pin }: { pin: string }) {
     const sb = supabase();
     let alive = true;
     const load = async () => {
-      const { data } = await sb.from("booth_queue").select(QUEUE_COLUMNS)
+      const { data } = await sb.from("booth_queue").select(QUEUE_COLUMNS).eq("event_id", eventId)
         .in("status", ["waiting", "active", "shooting"]).order("created_at", { ascending: true });
       if (alive && data) setRows(data as QueueRow[]);
     };
     load();
-    const ch = sb.channel("admin-queue")
-      .on("postgres_changes", { event: "*", schema: "public", table: "booth_queue" }, () => load())
+    const ch = sb.channel(`admin-queue-${eventId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "booth_queue", filter: `event_id=eq.${eventId}` }, () => load())
       .subscribe((s) => s === "SUBSCRIBED" && load());
     const t = setInterval(load, 5000);
     return () => { alive = false; clearInterval(t); sb.removeChannel(ch); };
-  }, []);
+  }, [eventId]);
 
   const act = async (action: "skip" | "clear") => {
     if (action === "clear" && !confirm("לנקות את כל התור?")) return;
     setBusy(action); setErr(null);
     try {
-      const r = await fetch("/api/admin/queue", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pin, action }) });
+      const r = await fetch("/api/admin/queue", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pin, action, event: eventId }) });
       const d = await r.json().catch(() => ({ error: r.status === 413 ? "הקובץ גדול מדי" : `שגיאת שרת (${r.status}), נסו שוב` }));
       if (!r.ok) throw new Error(d.error);
     } catch (e) { setErr((e as Error).message); } finally { setBusy(null); }

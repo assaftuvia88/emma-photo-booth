@@ -1,13 +1,10 @@
 import Link from "next/link";
-import { Camera, ChevronLeft, Images, QrCode, Settings, Smartphone } from "lucide-react";
+import { Camera, ChevronLeft, Settings } from "lucide-react";
 
 export default function Home() {
+  // each event has its own links (/e/<event>/…), listed in the admin; guests arrive through the event's QR codes
   const links = [
-    { href: "/booth", label: "מסך העמדה", hint: "ל-iPad שעל החצובה", icon: Camera },
-    { href: "/queue/poster", label: "שלט QR לתור", hint: "להדפסה, ליד העמדה", icon: QrCode },
-    { href: "/remote", label: "שלט רחוק", hint: "צילום מהטלפון", icon: Smartphone },
-    { href: "/album", label: "האלבום החי", hint: "כל התמונות והברכות", icon: Images },
-    { href: "/admin", label: "ניהול ועיצוב", hint: "עיצוב, כריכה ותמונות", icon: Settings },
+    { href: "/admin", label: "ניהול אירועים", hint: "אירועים, לינקים, שלטים ועיצוב", icon: Settings },
   ];
   return (
     <main className="event-theme event-glow flex min-h-dvh flex-col items-center justify-center gap-8 p-6">
@@ -16,7 +13,7 @@ export default function Home() {
           <Camera className="size-8" />
         </span>
         <h1 className="text-4xl font-black" style={{ color: "var(--page-text, var(--text))" }}>עמדת צילום</h1>
-        <p className="mt-1 font-medium" style={{ color: "var(--ink)", opacity: .75 }}>בחרו לאן להיכנס</p>
+        <p className="mt-1 font-medium" style={{ color: "var(--ink)", opacity: .75 }}>אורחים? סרקו את הקוד שבשלט של האירוע 📸</p>
       </header>
       <div className="grid w-full max-w-md gap-3">
         {links.map(({ href, label, hint, icon: Icon }) => (

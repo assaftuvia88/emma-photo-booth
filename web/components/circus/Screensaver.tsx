@@ -11,7 +11,7 @@ import type { ThemeId } from "@/lib/themes";
  * Tablet idle screen, chosen in /admin ("שומר מסך"): circus, birthday balloons, starry night,
  * a live slideshow of the party's photos, or a calm minimal card. Pure CSS animation (cheap on iPad).
  */
-interface Props { style: ScreensaverStyle; logo: string; name: string; tagline: string; hint: string; greeting: string; logoImage?: string | null; compact?: boolean; theme?: ThemeId }
+interface Props { style: ScreensaverStyle; logo: string; name: string; tagline: string; hint: string; greeting: string; logoImage?: string | null; compact?: boolean; theme?: ThemeId; eventId?: number }
 
 const frac = (i: number, k: number) => ((i * k) % 97) / 97;
 const shell = "pointer-events-none absolute inset-0 z-[6] overflow-hidden";
@@ -108,18 +108,19 @@ function Minimal({ logo, logoImage, greeting, tagline, hint, compact, theme }: O
 function Slideshow(props: Omit<Props, "style">) {
   const [urls, setUrls] = useState<string[]>([]);
   const [i, setI] = useState(0);
+  const eventId = props.eventId ?? 1;
   useEffect(() => {
     let alive = true;
     const load = async () => {
       const { data } = await supabase().from("photo_sessions").select("final_image_url,blessing_image_url")
-        .not("final_image_url", "is", null).order("created_at", { ascending: false }).limit(30);
+        .eq("event_id", eventId).not("final_image_url", "is", null).order("created_at", { ascending: false }).limit(30);
       if (!alive || !data) return;
       setUrls((data as Pick<PhotoSession, "final_image_url" | "blessing_image_url">[]).map(displayImage).filter((u): u is string => !!u));
     };
     load();
     const t = setInterval(load, 30_000);
     return () => { alive = false; clearInterval(t); };
-  }, []);
+  }, [eventId]);
   useEffect(() => {
     if (urls.length < 2) return;
     const t = setInterval(() => setI((n) => n + 1), 6000);

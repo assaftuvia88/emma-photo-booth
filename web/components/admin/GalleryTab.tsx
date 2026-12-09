@@ -5,7 +5,7 @@ import { Download, ExternalLink, Loader2, RefreshCw, Trash2 } from "lucide-react
 import { displayImage, layoutLabel, PhotoSession } from "@/lib/config";
 import { supabase } from "@/lib/supabase";
 
-export default function GalleryTab({ pin }: { pin: string }) {
+export default function GalleryTab({ pin, eventId, slug }: { pin: string; eventId: number; slug: string }) {
   const [sessions, setSessions] = useState<PhotoSession[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -15,12 +15,12 @@ export default function GalleryTab({ pin }: { pin: string }) {
 
   const call = useCallback(async (method: string, body: object = {}) => {
     const r = await fetch("/api/admin/sessions", {
-      method, headers: { "content-type": "application/json" }, body: JSON.stringify({ pin, ...body }),
+      method, headers: { "content-type": "application/json" }, body: JSON.stringify({ pin, event: eventId, ...body }),
     });
     const d = await r.json().catch(() => ({ error: r.status === 413 ? "הקובץ גדול מדי" : `שגיאת שרת (${r.status}), נסו שוב` }));
     if (!r.ok) throw new Error(d.error);
     return d;
-  }, [pin]);
+  }, [pin, eventId]);
 
   // every refresh request bumps `tick`; the fetch effect below ignores answers that arrive after a newer request
   const [tick, setTick] = useState(0);
@@ -37,7 +37,7 @@ export default function GalleryTab({ pin }: { pin: string }) {
 
   useEffect(() => {
     const sb = supabase();
-    const ch = sb.channel("admin-sessions")
+    const ch = sb.channel(`admin-sessions-${eventId}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "photo_sessions" }, () => load())
       .subscribe((status) => { if (status === "SUBSCRIBED") load(); }); // catch up after (re)connect
 
@@ -51,7 +51,7 @@ export default function GalleryTab({ pin }: { pin: string }) {
       window.removeEventListener("online", load);
       sb.removeChannel(ch);
     };
-  }, [load]);
+  }, [load, eventId]);
 
   const del = async (s: PhotoSession) => {
     if (!confirm(`למחוק את הסשן ${s.id}? הפעולה תמחק גם את הקבצים ולא ניתנת לביטול.`)) return;
@@ -90,7 +90,7 @@ export default function GalleryTab({ pin }: { pin: string }) {
     const blob = await z.generateAsync({ type: "blob" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `event-photos-${new Date().toISOString().slice(0, 10)}.zip`;
+    a.download = `${slug}-photos-${new Date().toISOString().slice(0, 10)}.zip`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     setZip(null);

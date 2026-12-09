@@ -25,7 +25,7 @@ export default function TextsTab({ pin, saved }: { pin: string; saved: BoothConf
     setBusy(true); setMsg(null);
     try {
       const r = await fetch("/api/admin/config", {
-        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pin, config: { texts } }),
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pin, event: saved.id, config: { texts } }),
       });
       const d = await r.json().catch(() => ({ error: r.status === 413 ? "הקובץ גדול מדי" : `שגיאת שרת (${r.status}), נסו שוב` }));
       if (!r.ok) throw new Error(d.error);

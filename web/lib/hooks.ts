@@ -2,29 +2,40 @@
 import { useEffect, useState } from "react";
 import { BoothConfig, normalizeConfig } from "./config";
 import { supabase, supabaseEnvError } from "./supabase";
+import { useEventSlug } from "./event";
 
-/** Loads booth_config (id=1) and keeps it live via Supabase Realtime. */
-export function useBoothConfig(): { config: BoothConfig | null; error: string | null } {
-  const [config, setConfig] = useState<BoothConfig | null>(null);
+/**
+ * Loads one event's booth_config row and keeps it live via Supabase Realtime.
+ * Without an argument it follows the event of the current /e/<slug>/ route; pass `{ id }` or `{ slug }`
+ * elsewhere (admin, guest photo page). `{ id: null }` waits (e.g. until the photo row is known).
+ */
+export function useBoothConfig(sel?: { id?: number | null; slug?: string | null }): { config: BoothConfig | null; error: string | null } {
+  const routeSlug = useEventSlug();
+  const slug = sel ? sel.slug ?? null : routeSlug;
+  const id = sel?.id ?? null;
+  const key = id !== null ? `id:${id}` : slug ? `slug:${slug}` : null;
+  const [state, setState] = useState<{ key: string | null; config: BoothConfig | null }>({ key: null, config: null });
   // missing env vars are known up front (they are inlined at build time), so no effect is needed for that case
   const [error, setError] = useState<string | null>(supabaseEnvError);
 
   useEffect(() => {
-    if (supabaseEnvError()) return;
+    if (supabaseEnvError() || !key) return;
     let alive = true;
     const sb = supabase();
+    const [col, val] = key.startsWith("id:") ? ["id", key.slice(3)] : ["slug", key.slice(5)];
     const load = async () => {
-      const { data, error } = await sb.from("booth_config").select("*").eq("id", 1).single();
+      const { data, error } = await sb.from("booth_config").select("*").eq(col, val).maybeSingle();
       if (!alive) return;
       if (error) setError(error.message);
-      else { setError(null); setConfig(normalizeConfig(data)); }
+      else if (!data) setError("האירוע לא נמצא");
+      else { setError(null); setState({ key, config: normalizeConfig(data) }); }
     };
     load();
 
     const ch = sb
       .channel(`booth-config-${Math.random().toString(36).slice(2)}`)
-      .on("postgres_changes", { event: "*", schema: "public", table: "booth_config" }, (payload) => {
-        if (payload.new && Object.keys(payload.new).length) setConfig(normalizeConfig(payload.new as BoothConfig));
+      .on("postgres_changes", { event: "*", schema: "public", table: "booth_config", filter: `${col}=eq.${val}` }, (payload) => {
+        if (payload.new && Object.keys(payload.new).length) setState({ key, config: normalizeConfig(payload.new as BoothConfig) });
       })
       .subscribe((status) => {
         if (status === "SUBSCRIBED") load(); // catch up after (re)connect
@@ -41,9 +52,24 @@ export function useBoothConfig(): { config: BoothConfig | null; error: string | 
       window.removeEventListener("online", load);
       sb.removeChannel(ch);
     };
-  }, []);
+  }, [key]);
 
-  return { config, error };
+  // a config left over from another event is never shown
+  return { config: state.key === key ? state.config : null, error };
+}
+
+/** All events, newest first (public: names and links only matter here). */
+export function useEvents(reloadKey = 0): BoothConfig[] | null {
+  const [events, setEvents] = useState<BoothConfig[] | null>(null);
+  useEffect(() => {
+    if (supabaseEnvError()) return;
+    let alive = true;
+    supabase().from("booth_config").select("*").order("id", { ascending: true }).then(({ data }) => {
+      if (alive && Array.isArray(data)) setEvents((data as BoothConfig[]).map(normalizeConfig));
+    });
+    return () => { alive = false; };
+  }, [reloadKey]);
+  return events;
 }
 
 /** Applies event font + palette as CSS variables on <body>. */

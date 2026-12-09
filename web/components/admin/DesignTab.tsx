@@ -10,6 +10,7 @@ import {
 import { Chips, ColorInput, Field, input, Section, Slider, Toggle } from "./ui";
 import QueuePanel from "./QueuePanel";
 import { THEME_IDS, THEMES, themePatch } from "@/lib/themes";
+import { eventPath } from "@/lib/eventPaths";
 
 const SAMPLE_BLESSING = "מזל טוב! שתמיד תחייכי ככה 💕";
 
@@ -87,7 +88,7 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
       const r = await fetch("/api/admin/config", {
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          pin, new_pin: newPin || undefined,
+          pin, event: draft.id, new_pin: newPin || undefined,
           // fields owned by the cover and green-screen tabs are saved there, never overwritten from here
           config: { ...draft, album_cover: undefined, chroma_enabled: undefined, chroma_key_color: undefined, chroma_similarity: undefined, chroma_smoothness: undefined, chroma_spill: undefined, realism: undefined, backdrops: undefined, texts: undefined, ...(themeExtras ?? {}) },
         }),
@@ -433,10 +434,10 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
           {draft.queue_enabled && (
             <>
               <Slider label="זמן ללחוץ כשמגיע התור" value={draft.queue_turn_seconds} min={15} max={180} unit=" שנ׳" onChange={(v) => set("queue_turn_seconds", v)} />
-              <a href="/queue/poster" target="_blank" className="btn w-full bg-violet-50 text-violet-700">
+              <a href={eventPath(saved.slug, "/queue/poster")} target="_blank" className="btn w-full bg-violet-50 text-violet-700">
                 <ExternalLink className="size-4" /> שלט QR להדפסה (לשים ליד העמדה)
               </a>
-              {saved.queue_enabled && <QueuePanel pin={pin} />}
+              {saved.queue_enabled && <QueuePanel pin={pin} eventId={saved.id} />}
             </>
           )}
         </Section>

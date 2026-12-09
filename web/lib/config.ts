@@ -10,6 +10,9 @@ export type FontFamily = "Heebo" | "Rubik" | "Varela Round" | "Secular One" | "S
 
 export interface BoothConfig {
   id: number;
+  /** the event's link: /e/<slug>/… */
+  slug: string;
+  archived: boolean;
   event_title: string;
   event_subtitle: string;
   layout_mode: LayoutMode;
@@ -118,6 +121,7 @@ export const DEFAULT_COVER: AlbumCover = {
 
 export interface PhotoSession {
   id: string;
+  event_id: number;
   final_image_url: string | null;
   gif_url: string | null;
   raw_photo_urls: string[];
@@ -148,7 +152,7 @@ export const SCREENSAVER_OPTIONS: { value: ScreensaverStyle; label: string; hint
 ];
 
 export const SESSION_COLUMNS =
-  "id,final_image_url,gif_url,raw_photo_urls,guest_message,layout_mode,template,blessing_image_url,guest_style,album_style,created_at";
+  "id,event_id,final_image_url,gif_url,raw_photo_urls,guest_message,layout_mode,template,blessing_image_url,guest_style,album_style,created_at";
 
 /** The image to show for a session: the blessing-stamped polaroid if there is one. */
 export const displayImage = (s: Pick<PhotoSession, "blessing_image_url" | "final_image_url">) =>
@@ -193,6 +197,8 @@ export const DEFAULT_PROMPTS = [
 
 export const DEFAULT_CONFIG: BoothConfig = {
   id: 1,
+  slug: "emma",
+  archived: false,
   event_title: "יום הולדת שמח אמה!",
   event_subtitle: "",
   layout_mode: "collage_2x2",

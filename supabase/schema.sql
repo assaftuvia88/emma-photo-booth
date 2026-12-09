@@ -1080,3 +1080,335 @@ alter table public.booth_config add constraint booth_config_screensaver_check ch
 alter table public.booth_config drop constraint if exists booth_config_font_family_check;
 alter table public.booth_config add constraint booth_config_font_family_check check (
   font_family in ('Heebo','Rubik','Varela Round','Secular One','Suez One','Karantina','Frank Ruhl Libre'));
+
+-- ---------------------------------------------------------------------
+-- 21. Multiple events. booth_config holds one row per event (id + url slug); photo sessions and the queue
+--     belong to an event. The first event (id 1, slug 'emma') keeps all existing data. One admin PIN for all.
+--     Queue RPCs are scoped by the entry's event (token/entry based) or take p_event explicitly.
+-- ---------------------------------------------------------------------
+alter table public.booth_config drop constraint if exists booth_config_id_check;
+create sequence if not exists public.booth_config_id_seq owned by public.booth_config.id;
+do $$ begin perform setval('public.booth_config_id_seq', greatest(coalesce((select max(id) from public.booth_config), 1), 1)); end $$;
+alter table public.booth_config alter column id set default nextval('public.booth_config_id_seq');
+alter table public.booth_config add column if not exists slug text;
+alter table public.booth_config add column if not exists archived boolean not null default false;
+alter table public.booth_config add column if not exists created_at timestamptz not null default now();
+update public.booth_config set slug = 'emma' where id = 1 and slug is null;
+update public.booth_config set slug = 'event-' || id where slug is null;
+alter table public.booth_config alter column slug set default 'emma'; -- only the first row (insert of id 1 above) relies on it
+alter table public.booth_config alter column slug set not null;
+create unique index if not exists booth_config_slug_key on public.booth_config (slug);
+alter table public.booth_config drop constraint if exists booth_config_slug_check;
+alter table public.booth_config add constraint booth_config_slug_check check (slug ~ '^[a-z0-9][a-z0-9-]{1,39}$');
+
+alter table public.photo_sessions add column if not exists event_id int not null default 1 references public.booth_config (id);
+alter table public.photo_sessions alter column event_id drop default;
+create index if not exists photo_sessions_event_idx on public.photo_sessions (event_id, created_at desc);
+alter table public.booth_queue add column if not exists event_id int not null default 1 references public.booth_config (id);
+alter table public.booth_queue alter column event_id drop default;
+create index if not exists booth_queue_event_idx on public.booth_queue (event_id, status, created_at);
+
+grant insert (event_id) on public.photo_sessions to anon, authenticated;
+grant select (event_id) on public.booth_queue to anon, authenticated;
+
+-- ---- queue (per event) ----
+create or replace function public.queue_backdrop_ok(p_event int, p_backdrop text) returns text
+language sql stable set search_path = '' as $$
+  select b ->> 'id' from public.booth_config c, jsonb_array_elements(c.backdrops) b
+   where c.id = p_event and p_backdrop is not null and b ->> 'id' = p_backdrop limit 1
+$$;
+
+create or replace function public.queue_tick(p_event int) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v_enabled boolean; v_turn int; v_grace int; v_last timestamptz; v_next uuid;
+begin
+  perform pg_advisory_xact_lock(724001, p_event);
+  select queue_enabled, queue_turn_seconds, auto_reset_seconds + 3
+    into v_enabled, v_turn, v_grace from public.booth_config where id = p_event;
+  if not found then return; end if;
+
+  update public.booth_queue set status = 'skipped', finished_at = now()
+   where event_id = p_event
+     and ((status = 'active' and turn_expires_at < now())
+       or (status = 'shooting' and shooting_started_at < now() - interval '3 minutes'));
+
+  if exists (select 1 from public.booth_queue where event_id = p_event and status in ('active','shooting')) then return; end if;
+  if not coalesce(v_enabled, false) then return; end if;
+
+  select max(finished_at) into v_last from public.booth_queue where event_id = p_event and status = 'done';
+  if v_last is not null and v_last > now() - make_interval(secs => coalesce(v_grace, 15)) then return; end if;
+
+  select id into v_next from public.booth_queue where event_id = p_event and status = 'waiting' order by created_at limit 1;
+  if v_next is null then return; end if;
+  update public.booth_queue
+     set status = 'active', activated_at = now(), turn_expires_at = now() + make_interval(secs => v_turn)
+   where id = v_next;
+end $$;
+
+-- the old global tick (still callable): ticks every active event
+create or replace function public.queue_tick() returns void
+language plpgsql security definer set search_path = '' as $$
+declare v int;
+begin
+  for v in select id from public.booth_config where not archived loop perform public.queue_tick(v); end loop;
+end $$;
+
+create or replace function public.queue_join(p_event int, p_name text, p_layout text default null, p_backdrop text default null) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_entry uuid; v_token uuid; v_name text := public.queue_clean_text(p_name, 40);
+        v_layouts jsonb; v_layout text; v_enabled boolean;
+begin
+  perform pg_advisory_xact_lock(724001, p_event);
+  select queue_enabled, enabled_layouts into v_enabled, v_layouts from public.booth_config where id = p_event and not archived;
+  if not coalesce(v_enabled, false) then raise exception 'queue_closed' using errcode = 'P0001'; end if;
+  if v_name = '' then raise exception 'name_required' using errcode = 'P0001'; end if;
+  if (select count(*) from public.booth_queue where event_id = p_event and status = 'waiting') >= 150 then
+    raise exception 'queue_full' using errcode = 'P0001';
+  end if;
+  v_layout := case when p_layout is not null and v_layouts ? p_layout then p_layout else v_layouts ->> 0 end;
+  insert into public.booth_queue (event_id, name, layout_mode, backdrop_id)
+       values (p_event, v_name, v_layout, public.queue_backdrop_ok(p_event, p_backdrop))
+    returning id into v_entry;
+  insert into public.booth_queue_tokens (entry_id) values (v_entry) returning token into v_token;
+  perform public.queue_tick(p_event);
+  return json_build_object('entry_id', v_entry, 'token', v_token);
+end $$;
+
+create or replace function public.queue_status(p_token uuid) returns json
+language plpgsql security definer set search_path = '' as $$
+declare e public.booth_queue; v_ahead int; v_busy boolean; v_current text;
+begin
+  select q.* into e from public.booth_queue q
+    join public.booth_queue_tokens k on k.entry_id = q.id where k.token = p_token;
+  if not found then return json_build_object('status', 'unknown'); end if;
+  perform public.queue_tick(e.event_id);
+  select q.* into e from public.booth_queue q where q.id = e.id;
+  select count(*) into v_ahead from public.booth_queue where event_id = e.event_id and status = 'waiting' and created_at < e.created_at;
+  select exists (select 1 from public.booth_queue where event_id = e.event_id and status in ('active','shooting') and id <> e.id) into v_busy;
+  select name into v_current from public.booth_queue where event_id = e.event_id and status in ('active','shooting') order by activated_at desc limit 1;
+  return json_build_object(
+    'entry_id', e.id, 'status', e.status, 'name', e.name, 'event_id', e.event_id,
+    'ahead', v_ahead + case when v_busy and e.status = 'waiting' then 1 else 0 end,
+    'turn_expires_at', e.turn_expires_at, 'session_id', e.session_id,
+    'current_name', v_current, 'server_now', now(),
+    'layout_mode', e.layout_mode, 'backdrop_id', e.backdrop_id, 'pending_message', e.pending_message);
+end $$;
+
+create or replace function public.queue_leave(p_token uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v_event int;
+begin
+  update public.booth_queue q set status = 'left', finished_at = now()
+    from public.booth_queue_tokens k
+   where k.entry_id = q.id and k.token = p_token and q.status in ('waiting','active')
+  returning q.event_id into v_event;
+  if v_event is not null then perform public.queue_tick(v_event); end if;
+end $$;
+
+create or replace function public.queue_update(p_token uuid, p_layout text default null, p_backdrop text default null, p_message text default null)
+returns void language plpgsql security definer set search_path = '' as $$
+declare v_event int; v_layouts jsonb; v_layout text; v_backdrop text; v_msg text;
+begin
+  select q.event_id into v_event from public.booth_queue q join public.booth_queue_tokens k on k.entry_id = q.id where k.token = p_token;
+  if v_event is null then return; end if;
+  select enabled_layouts into v_layouts from public.booth_config where id = v_event;
+  v_layout   := case when p_layout is not null and v_layouts ? p_layout then p_layout end;
+  v_backdrop := public.queue_backdrop_ok(v_event, p_backdrop);
+  v_msg      := nullif(public.queue_clean_text(p_message, 280, true), '');
+  update public.booth_queue q set
+      layout_mode     = coalesce(v_layout, q.layout_mode),
+      backdrop_id     = coalesce(v_backdrop, q.backdrop_id),
+      pending_message = case when p_message is null then q.pending_message else v_msg end
+    from public.booth_queue_tokens k
+   where k.entry_id = q.id and k.token = p_token and q.status in ('waiting','active')
+     and (coalesce(v_layout, q.layout_mode), coalesce(v_backdrop, q.backdrop_id),
+          case when p_message is null then q.pending_message else v_msg end)
+         is distinct from (q.layout_mode, q.backdrop_id, q.pending_message);
+end $$;
+
+create or replace function public.queue_claim(p_token uuid, p_layout text default null, p_choice smallint default null)
+returns json language plpgsql security definer set search_path = '' as $$
+declare e public.booth_queue; v_layouts jsonb; v_layout text; v_check boolean; v_event int;
+begin
+  select q.event_id into v_event from public.booth_queue q join public.booth_queue_tokens k on k.entry_id = q.id where k.token = p_token;
+  if v_event is not null then perform public.queue_tick(v_event); end if;
+  select q.* into e from public.booth_queue q
+    join public.booth_queue_tokens k on k.entry_id = q.id where k.token = p_token for update of q;
+  if not found or e.status <> 'active' then
+    raise exception 'not_your_turn' using errcode = 'P0001';
+  end if;
+  select coalesce(proximity_check, true), enabled_layouts into v_check, v_layouts from public.booth_config where id = e.event_id;
+  if v_check and e.turn_code is not null and not e.checked_in then
+    return json_build_object('error', 'not_checked_in');
+  end if;
+  v_layout := case when p_layout is not null and v_layouts ? p_layout then p_layout
+                   when e.layout_mode is not null and v_layouts ? e.layout_mode then e.layout_mode
+                   else v_layouts ->> 0 end;
+  update public.booth_queue set status = 'shooting', shooting_started_at = now(), layout_mode = v_layout
+   where id = e.id;
+  return json_build_object('entry_id', e.id, 'layout', v_layout);
+end $$;
+
+create or replace function public.queue_finish(p_entry uuid, p_session text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v_msg text; v_event int;
+begin
+  update public.booth_queue q set status = 'done', session_id = p_session, finished_at = now()
+   where q.id = p_entry and q.status = 'shooting'
+     and exists (select 1 from public.photo_sessions s
+                  where s.id = p_session and s.event_id = q.event_id and s.created_at >= q.shooting_started_at - interval '5 seconds')
+  returning pending_message, event_id into v_msg, v_event;
+  if v_msg is not null then
+    update public.photo_sessions set guest_message = v_msg where id = p_session and guest_message is null;
+  end if;
+  if v_event is null then select event_id into v_event from public.booth_queue where id = p_entry; end if;
+  if v_event is not null then perform public.queue_tick(v_event); end if;
+end $$;
+
+create or replace function public.queue_checkin(p_entry uuid, p_choice smallint) returns json
+language plpgsql security definer set search_path = '' as $$
+declare e public.booth_queue;
+begin
+  select q.* into e from public.booth_queue q where q.id = p_entry for update;
+  if not found or e.status <> 'active' then return json_build_object('error', 'not_active'); end if;
+  if e.checked_in or p_choice = e.turn_code then
+    update public.booth_queue set checked_in = true where id = e.id;
+    return json_build_object('ok', true);
+  end if;
+  if e.code_misses + 1 >= 2 then
+    update public.booth_queue set status = 'skipped', finished_at = now(), code_misses = e.code_misses + 1 where id = e.id;
+    perform public.queue_tick(e.event_id);
+    return json_build_object('error', 'too_many_misses');
+  end if;
+  update public.booth_queue
+     set turn_code = (e.turn_code + 1 + floor(random() * 7)::int) % 8, code_misses = e.code_misses + 1
+   where id = e.id;
+  return json_build_object('error', 'wrong_code');
+end $$;
+
+create or replace function public.queue_turn_choices(p_token uuid) returns smallint[]
+language sql stable security definer set search_path = '' as $$
+  with e as (
+    select q.id, q.turn_code from public.booth_queue q
+      join public.booth_queue_tokens k on k.entry_id = q.id
+     where k.token = p_token and q.status = 'active' and q.turn_code is not null
+       and coalesce((select proximity_check from public.booth_config c where c.id = q.event_id), true)),
+  others as (
+    select c::smallint as c from e, generate_series(0, 7) c
+     where c <> e.turn_code order by md5(e.id::text || c || e.turn_code) limit 3),
+  pick as (select turn_code as c from e union all select c from others)
+  select array_agg(p.c order by md5((select id::text from e) || p.c)) from pick p
+$$;
+
+create or replace function public.queue_turn_pic(p_token uuid) returns json
+language sql stable security definer set search_path = '' as $$
+  select json_build_object('pic', q.turn_code, 'checked_in', q.checked_in)
+    from public.booth_queue q join public.booth_queue_tokens k on k.entry_id = q.id
+   where k.token = p_token and q.status = 'active'
+     and coalesce((select proximity_check from public.booth_config c where c.id = q.event_id), true)
+$$;
+
+revoke all on function public.queue_join(text, text, text) from anon, authenticated, public;
+revoke all on function public.queue_backdrop_ok(int, text) from anon, authenticated, public;
+grant execute on function public.queue_join(int, text, text, text) to anon, authenticated;
+grant execute on function public.queue_tick(int) to anon, authenticated;
+
+-- ---- admin (one PIN for every event) ----
+create or replace function public.admin_update_config(p_pin text, p_patch jsonb, p_new_pin text, p_event int)
+returns json language plpgsql security definer set search_path = '' as $$
+declare v_err json; v_set text;
+begin
+  v_err := public.admin_pin_error(p_pin);
+  if v_err is not null then return v_err; end if;
+  if not exists (select 1 from public.booth_config where id = p_event) then
+    raise exception 'no_event' using errcode = 'P0001';
+  end if;
+  if p_patch is not null and jsonb_typeof(p_patch) <> 'object' then
+    raise exception 'bad_patch' using errcode = 'P0001';
+  end if;
+  if p_new_pin is not null and p_new_pin !~ '^\d{4,12}$' then
+    raise exception 'bad_new_pin' using errcode = 'P0001';
+  end if;
+  select string_agg(format('%1$I = r.%1$I', a.attname), ', ' order by a.attnum) into v_set
+    from pg_attribute a
+   where a.attrelid = 'public.booth_config'::regclass and a.attnum > 0 and not a.attisdropped
+     and a.attname not in ('id', 'updated_at', 'created_at') and coalesce(p_patch, '{}'::jsonb) ? a.attname;
+  if v_set is not null then
+    execute format('update public.booth_config c set %s from jsonb_populate_record(null::public.booth_config, $1) r where c.id = $2', v_set)
+      using p_patch, p_event;
+  end if;
+  if p_new_pin is not null then
+    update public.booth_secrets set admin_pin = p_new_pin where id = 1;
+  end if;
+  return (select row_to_json(c) from public.booth_config c where c.id = p_event);
+end $$;
+
+create or replace function public.admin_queue_do(p_pin text, p_action text, p_event int) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_err json;
+begin
+  v_err := public.admin_pin_error(p_pin);
+  if v_err is not null then return v_err; end if;
+  if p_action = 'skip' then
+    update public.booth_queue set status = 'skipped', finished_at = now() where event_id = p_event and status in ('active','shooting');
+  elsif p_action = 'clear' then
+    update public.booth_queue set status = 'left', finished_at = now() where event_id = p_event and status in ('waiting','active','shooting');
+  else
+    raise exception 'bad_action' using errcode = 'P0001';
+  end if;
+  perform public.queue_tick(p_event);
+  return json_build_object('ok', true);
+end $$;
+
+-- new event: a copy of an existing event's settings (design, texts, logo …) with its own name and link
+create or replace function public.admin_event_create(p_pin text, p_name text, p_slug text, p_copy_from int) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_err json; v_cols text; v_src jsonb; v_id int; v_name text := btrim(coalesce(p_name, ''));
+begin
+  v_err := public.admin_pin_error(p_pin);
+  if v_err is not null then return v_err; end if;
+  if v_name = '' or char_length(v_name) > 120 then raise exception 'bad_name' using errcode = 'P0001'; end if;
+  if p_slug is null or p_slug !~ '^[a-z0-9][a-z0-9-]{1,39}$' then raise exception 'bad_slug' using errcode = 'P0001'; end if;
+  if exists (select 1 from public.booth_config where slug = p_slug) then raise exception 'slug_taken' using errcode = 'P0001'; end if;
+  select to_jsonb(c) into v_src from public.booth_config c where c.id = coalesce(p_copy_from, 1);
+  if v_src is null then raise exception 'no_event' using errcode = 'P0001'; end if;
+  v_src := v_src || jsonb_build_object('slug', p_slug, 'event_title', v_name, 'archived', false);
+  select string_agg(quote_ident(a.attname), ', ' order by a.attnum) into v_cols
+    from pg_attribute a
+   where a.attrelid = 'public.booth_config'::regclass and a.attnum > 0 and not a.attisdropped
+     and a.attname not in ('id', 'updated_at', 'created_at');
+  execute format('insert into public.booth_config (%1$s) select %1$s from jsonb_populate_record(null::public.booth_config, $1) returning id', v_cols)
+    into v_id using v_src;
+  return (select row_to_json(c) from public.booth_config c where c.id = v_id);
+end $$;
+
+create or replace function public.admin_event_archive(p_pin text, p_event int, p_archived boolean) returns json
+language plpgsql security definer set search_path = '' as $$
+declare v_err json;
+begin
+  v_err := public.admin_pin_error(p_pin);
+  if v_err is not null then return v_err; end if;
+  update public.booth_config set archived = coalesce(p_archived, true) where id = p_event;
+  return json_build_object('ok', true);
+end $$;
+
+grant execute on function public.admin_update_config(text, jsonb, text, int) to anon, authenticated;
+grant execute on function public.admin_queue_do(text, text, int) to anon, authenticated;
+grant execute on function public.admin_event_create(text, text, text, int) to anon, authenticated;
+grant execute on function public.admin_event_archive(text, int, boolean) to anon, authenticated;
+revoke all on function public.admin_update_config(text, jsonb, text) from anon, authenticated, public;
+revoke all on function public.admin_queue_do(text, text) from anon, authenticated, public;
+
+-- sessions must name an existing event
+drop policy if exists "booth inserts sessions" on public.photo_sessions;
+create policy "booth inserts sessions" on public.photo_sessions
+  for insert to anon, authenticated
+  with check (
+    public.is_own_media(final_image_url, id, 'final\.jpg')
+    and (gif_url is null or public.is_own_media(gif_url, id, 'anim\.gif'))
+    and public.own_raw_urls(raw_photo_urls, id)
+    and guest_message is null
+    and blessing_image_url is null
+    and (template is null or (jsonb_typeof(template) = 'object' and pg_column_size(template) < 16384))
+    and exists (select 1 from public.booth_config c where c.id = event_id and not c.archived)
+  );

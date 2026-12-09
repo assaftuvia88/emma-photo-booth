@@ -1,5 +1,5 @@
-/** Supabase Realtime Broadcast channel shared by /booth and /remote (no DB table needed). */
-export const REMOTE_CHANNEL = "booth-remote";
+/** Supabase Realtime Broadcast channel shared by an event's booth, remote and queue phones (no DB table needed). */
+export const remoteChannel = (eventId: number) => `booth-remote-${eventId}`;
 export const EV_TRIGGER = "trigger-shot";
 export const EV_STATUS = "booth-status";
 /**
