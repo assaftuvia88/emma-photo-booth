@@ -128,7 +128,7 @@ export default function AlbumPage() {
               </button>
               <figcaption className="flex items-start gap-2 px-1.5 pb-1 pt-2.5">
                 <p className="flex-1 text-lg leading-snug text-stone-700" style={{ fontFamily: `"${config.blessing_font}", cursive` }}>
-                  {s.guest_message && !s.blessing_image_url ? s.guest_message : ""}
+                  {s.guest_message && (s.layout_mode !== "polaroid" || !s.blessing_image_url) ? s.guest_message : ""}
                 </p>
                 <button onClick={() => dl(s)} className="shrink-0 rounded-full p-3" style={{ background: "var(--accent)", color: "#fff" }} aria-label="הורדה">
                   {busy === s.id ? <Loader2 className="size-5 animate-spin" /> : <Download className="size-5" />}
@@ -154,7 +154,7 @@ export default function AlbumPage() {
             <img key={cur.id} src={displayImage(cur)!} alt="" className="animate-pop max-h-full max-w-full object-contain" />
             <button onClick={() => go(1)} className="absolute left-2 z-10 rounded-full bg-white/10 p-3 hover:bg-white/20" aria-label="התמונה הבאה"><ChevronLeft className="size-6" /></button>
           </div>
-          {cur.guest_message && !cur.blessing_image_url && (
+          {cur.guest_message && (cur.layout_mode !== "polaroid" || !cur.blessing_image_url) && (
             <p className="p-4 text-center text-2xl" style={{ fontFamily: `"${config?.blessing_font}", cursive` }} onClick={(e) => e.stopPropagation()}>{cur.guest_message}</p>
           )}
         </div>

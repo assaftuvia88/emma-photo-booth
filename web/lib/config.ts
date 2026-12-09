@@ -36,6 +36,8 @@ export interface BoothConfig {
   logo_image_url: string | null;
   /** guests must pick, on their phone, the picture shown on the tablet before shooting */
   proximity_check: boolean;
+  /** Guests may restyle their photo (frame / cut / blessing frame) and pick their album page design. */
+  guest_restyle: boolean;
   /** tablet idle screen look, and the line under the logo on it */
   screensaver_style: ScreensaverStyle;
   screensaver_tagline: string;
@@ -118,8 +120,14 @@ export interface PhotoSession {
   layout_mode: LayoutMode | null;
   template: BoothConfig | null;
   blessing_image_url: string | null;
+  /** Design the guest picked on their own page (overrides the template it was shot with). */
+  guest_style?: GuestStyle | null;
+  /** Album page design the guest picked (index into the album recipes); null = automatic. */
+  album_style?: number | null;
   created_at: string;
 }
+
+export type GuestStyle = Partial<Pick<BoothConfig, "frame_style" | "photo_shape" | "blessing_frame">>;
 
 export type ScreensaverStyle = "circus" | "balloons" | "night" | "slideshow" | "minimal";
 export const SCREENSAVER_OPTIONS: { value: ScreensaverStyle; label: string; hint: string }[] = [
@@ -131,7 +139,7 @@ export const SCREENSAVER_OPTIONS: { value: ScreensaverStyle; label: string; hint
 ];
 
 export const SESSION_COLUMNS =
-  "id,final_image_url,gif_url,raw_photo_urls,guest_message,layout_mode,template,blessing_image_url,created_at";
+  "id,final_image_url,gif_url,raw_photo_urls,guest_message,layout_mode,template,blessing_image_url,guest_style,album_style,created_at";
 
 /** The image to show for a session: the blessing-stamped polaroid if there is one. */
 export const displayImage = (s: Pick<PhotoSession, "blessing_image_url" | "final_image_url">) =>
@@ -198,6 +206,7 @@ export const DEFAULT_CONFIG: BoothConfig = {
   logo_text: "Emma's Circus",
   logo_image_url: null,
   proximity_check: true,
+  guest_restyle: false,
   screensaver_style: "circus",
   screensaver_tagline: "✦ ברוכים הבאים לקרקס ✦",
   texts: {},

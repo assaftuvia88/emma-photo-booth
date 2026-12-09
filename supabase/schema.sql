@@ -1038,3 +1038,24 @@ alter table public.booth_config add constraint booth_config_photo_shape_check ch
 alter table public.booth_config drop constraint if exists booth_config_blessing_frame_check;
 alter table public.booth_config add constraint booth_config_blessing_frame_check check (
   blessing_frame in ('none','ticket','scallop','ribbon','gold','hearts','stars'));
+
+-- ---------------------------------------------------------------------
+-- 18. Guest restyle: guests may pick their own frame / cut / blessing frame
+--     (re-rendered image goes into blessing_image_url, same folder rule as before)
+--     and their album page design. Toggle: booth_config.guest_restyle.
+-- ---------------------------------------------------------------------
+alter table public.booth_config   add column if not exists guest_restyle boolean not null default false;
+alter table public.photo_sessions add column if not exists guest_style jsonb;
+alter table public.photo_sessions add column if not exists album_style smallint;
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'photo_sessions_guest_style_chk') then
+    alter table public.photo_sessions add constraint photo_sessions_guest_style_chk
+      check (guest_style is null or (jsonb_typeof(guest_style) = 'object' and pg_column_size(guest_style) < 1024));
+  end if;
+  if not exists (select 1 from pg_constraint where conname = 'photo_sessions_album_style_chk') then
+    alter table public.photo_sessions add constraint photo_sessions_album_style_chk
+      check (album_style is null or album_style between 0 and 15);
+  end if;
+end $$;
+grant update (guest_style, album_style) on public.photo_sessions to anon, authenticated;

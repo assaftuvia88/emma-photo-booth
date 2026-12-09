@@ -120,6 +120,14 @@ const PRINT_RECIPES: { mount: Mount; tilt: number; style: Style; order: "photo-f
   { mount: "tapes", tilt: 2, style: "plain", order: "photo-first", photoAlign: "self-start", wordsAlign: "self-end", tiltWords: -3, maxH: "max-h-[58cqw]" },
 ];
 
+/** Names shown to guests who pick their own album page (same order as the recipes). */
+export const PRINT_STYLE_NAMES = ["📜 ציטוט", "📝 פתק צהוב", "💬 בועת דיבור", "📓 דף מחברת", "🎀 סרט", "✍️ כתב יד בצד"];
+export const POLAROID_STYLE_NAMES = ["🩹 באמצע עם סלוטייפ", "📌 ימינה עם נעץ", "✨ שמאלה עם מדבקות", "📷 פינות צילום"];
+
+/** Polaroids whose blessing is written on the print (or that have no blessing) use the polaroid recipes. */
+export const usesPolaroidRecipes = (s: Pick<PhotoSession, "layout_mode" | "blessing_image_url" | "guest_message">) =>
+  s.layout_mode === "polaroid" && (!!s.blessing_image_url || !s.guest_message?.trim());
+
 /** Recipes for polaroids whose blessing is already written on the print. */
 const POLAROID_RECIPES: { mount: Mount; tilt: number; align: string; width: string; stickers: [string, string][] }[] = [
   { mount: "tape", tilt: -2, align: "self-center", width: "w-[74cqw]", stickers: [] },
@@ -133,13 +141,14 @@ export default function PhotoPage({ s, n, config, onDownload }: { s: PhotoSessio
   const time = new Date(s.created_at).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" });
   const font = `"${config.blessing_font}", cursive`;
   const msg = s.guest_message?.trim() || "";
-  const stamped = s.layout_mode === "polaroid" && (!!s.blessing_image_url || !msg);
+  const stamped = usesPolaroidRecipes(s);
+  const slot = typeof s.album_style === "number" && s.album_style >= 0 ? s.album_style : n - 1;
   const h = hash(s.id);
   const pick = (k: string) => STICKERS[(h + Number(k) * 5) % STICKERS.length];
 
   let body: ReactNode;
   if (stamped) {
-    const r = POLAROID_RECIPES[(n - 1) % POLAROID_RECIPES.length];
+    const r = POLAROID_RECIPES[slot % POLAROID_RECIPES.length];
     body = (
       <div className="relative flex min-h-0 w-full flex-1 flex-col justify-center">
         <Mounted mount={r.mount} tilt={r.tilt} print={false} className={r.align}>
@@ -150,7 +159,7 @@ export default function PhotoPage({ s, n, config, onDownload }: { s: PhotoSessio
       </div>
     );
   } else {
-    const r = PRINT_RECIPES[(n - 1) % PRINT_RECIPES.length];
+    const r = PRINT_RECIPES[slot % PRINT_RECIPES.length];
     const photo = (
       <Mounted key="p" mount={r.mount} tilt={r.tilt} print className={`${r.photoAlign} max-w-[80cqw]`}>
         {/* eslint-disable-next-line @next/next/no-img-element */}

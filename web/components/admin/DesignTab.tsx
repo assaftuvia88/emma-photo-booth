@@ -374,6 +374,11 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
           <Toggle label="יצירת GIF מונפש (בפריסות מרובות תמונות)" checked={draft.enable_gif} onChange={(v) => set("enable_gif", v)} />
         </Section>
 
+        <Section title="🎨 עיצוב אישי לאורחים">
+          <Toggle label="אורחים יכולים לשנות את העיצוב אחרי הצילום" checked={draft.guest_restyle} onChange={(v) => set("guest_restyle", v)} />
+          <p className="-mt-1 text-xs text-slate-500">בדף התמונה שלהם יופיע כפתור «עיצוב אישי»: בחירת צורת חיתוך, מסגרת ומסגרת לברכה, וגם איך העמוד שלהם ייראה בספר האלבום.</p>
+        </Section>
+
         <Section title="⏳ תור למצלמה">
           <p className="-mt-2 text-sm text-slate-500">
             אורחים סורקים QR ונכנסים לתור מהטלפון. כשמגיע התור שלהם, הטלפון הופך לכפתור הצילום והתמונה נפתחת אצלם.

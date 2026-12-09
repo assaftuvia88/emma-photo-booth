@@ -2,16 +2,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { BookOpen, Check, Download, Loader2, PenLine, Share2 } from "lucide-react";
+import { BookOpen, Check, Download, Loader2, Palette, PenLine, Share2 } from "lucide-react";
 import CompositionCanvas from "@/components/CompositionCanvas";
 import KeyboardHint from "@/components/circus/KeyboardHint";
-import { displayImage, PhotoSession, resolveLayout, SESSION_COLUMNS } from "@/lib/config";
+import { BLESSING_FRAMES, FRAME_OPTIONS, GuestStyle, displayImage, normalizeConfig, PHOTO_SHAPES, PhotoSession, resolveLayout, SESSION_COLUMNS } from "@/lib/config";
+import PhotoPage, { POLAROID_STYLE_NAMES, PRINT_STYLE_NAMES, usesPolaroidRecipes } from "@/components/album/PhotoPage";
 import { makeT } from "@/lib/texts";
 import { useBoothConfig, useThemeVars } from "@/lib/hooks";
 import { supabase } from "@/lib/supabase";
 import { saveToGallery, shareImage } from "@/lib/download";
 import { Img } from "@/lib/compose";
-import { loadSessionImages, MAX_BLESSING, saveBlessingText, sessionTemplate, stampPolaroidBlessing } from "@/lib/blessing";
+import { cleanGuestStyle, loadSessionImages, MAX_BLESSING, saveAlbumStyle, saveBlessingText, sessionTemplate, stampPolaroidBlessing } from "@/lib/blessing";
 
 type View = "final" | "gif" | "raw";
 
@@ -34,6 +35,11 @@ export default function GuestPage() {
   const [err, setErr] = useState<string | null>(null);
   const [previewText, setPreviewText] = useState("");
   const areaRef = useRef<HTMLTextAreaElement>(null);
+
+  // guest restyle (when the admin allows it)
+  const [styling, setStyling] = useState(false);
+  const [draft, setDraft] = useState<GuestStyle>({});
+  const [styleMsg, setStyleMsg] = useState<string | null>(null);
 
   // The polaroid preview redraws a full-resolution canvas. Doing that on every keystroke blocked the main
   // thread on mid-range Androids (laggy / dropped IME input) — so it follows the text after a short pause.
@@ -79,9 +85,12 @@ export default function GuestPage() {
 
   // load the original shots when the guest starts writing on a polaroid (for the live preview)
   useEffect(() => {
-    if (!editing || !polaroid || shots || !s) return;
+    if (!((editing && polaroid) || styling) || shots || !s) return;
     loadSessionImages(s.raw_photo_urls).then(setShots).catch(() => setErr("לא הצלחנו לטעון את התמונה לעריכה"));
-  }, [editing, polaroid, shots, s]);
+  }, [editing, styling, polaroid, shots, s]);
+
+  // the template with the guest's not-yet-saved choices, for the live preview
+  const styled = useMemo(() => (template && styling ? normalizeConfig({ ...template, ...draft }) : null), [template, styling, draft]);
 
   if (missing) return (
     <main className="event-theme event-glow flex min-h-dvh flex-col items-center justify-center gap-5 p-6 text-center">
@@ -115,7 +124,9 @@ export default function GuestPage() {
     try {
       if (polaroid) {
         const url = await stampPolaroidBlessing({ id: s.id, template, text: t, shots: shots ?? undefined, rawUrls: s.raw_photo_urls });
-        setS({ ...s, guest_message: t, blessing_image_url: url });
+        let album = s.album_style ?? null;
+        if (album !== null && !usesPolaroidRecipes(s)) { await saveAlbumStyle(s.id, null).catch(() => {}); album = null; }
+        setS({ ...s, guest_message: t, blessing_image_url: url, album_style: album });
       } else {
         await saveBlessingText(s.id, t);
         setS({ ...s, guest_message: t });
@@ -127,6 +138,32 @@ export default function GuestPage() {
   };
 
   const livePreview = editing && polaroid && shots;
+
+  const albumNames = usesPolaroidRecipes(s) ? POLAROID_STYLE_NAMES : PRINT_STYLE_NAMES;
+  const startStyle = () => { setDraft(cleanGuestStyle(s.guest_style)); setStyling(true); setStyleMsg(null); setErr(null); setView("final"); };
+  const saveStyle = async () => {
+    if (!styled || !shots) return;
+    setSaving(true); setErr(null);
+    try {
+      const g: GuestStyle = { frame_style: styled.frame_style, photo_shape: styled.photo_shape, blessing_frame: styled.blessing_frame };
+      const url = await stampPolaroidBlessing({ id: s.id, template: styled, text: polaroid ? s.guest_message ?? "" : "", shots, guestStyle: g });
+      let album = s.album_style ?? null;
+      // a polaroid that just got its blessing stamped switches to the polaroid page designs — restart from automatic
+      if (album !== null && !usesPolaroidRecipes(s) && usesPolaroidRecipes({ ...s, blessing_image_url: url })) {
+        await saveAlbumStyle(s.id, null).catch(() => {}); album = null;
+      }
+      setS({ ...s, blessing_image_url: url, guest_style: g, album_style: album });
+      setStyling(false); setStyleMsg("העיצוב נשמר 🎉");
+    } catch (e) {
+      setErr((e as Error).message || "משהו השתבש, נסו שוב");
+    } finally { setSaving(false); }
+  };
+  const pickAlbum = (v: number | null) => run("album", async () => {
+    const prev = s.album_style ?? null;
+    setS({ ...s, album_style: v });
+    try { await saveAlbumStyle(s.id, v); setStyleMsg("העמוד באלבום עודכן 📖"); }
+    catch { setS({ ...s, album_style: prev }); setStyleMsg("לא הצלחנו לשמור, נסו שוב"); }
+  });
 
   return (
     <main className="event-theme event-glow min-h-dvh pb-[env(safe-area-inset-bottom)]">
@@ -159,6 +196,10 @@ export default function GuestPage() {
               </button>
             ))}
           </div>
+        ) : styling && styled ? (
+          shots
+            ? <CompositionCanvas config={styled} photos={shots} blessing={polaroid ? s.guest_message || " " : undefined} className="!rounded-3xl !shadow-2xl" />
+            : <div className="flex aspect-[4/5] items-center justify-center rounded-3xl bg-white/50"><Loader2 className="size-10 animate-spin" style={{ color: "var(--accent)" }} /></div>
         ) : livePreview ? (
           <CompositionCanvas config={template} photos={shots} blessing={previewText || " "} className="!rounded-3xl !shadow-2xl" />
         ) : (
@@ -167,7 +208,7 @@ export default function GuestPage() {
         )}
 
         {/* ---- save / share: right under the photo, above the fold ---- */}
-        {!editing && view !== "raw" && (
+        {!editing && !styling && view !== "raw" && (
           <div className="grid grid-cols-[1.35fr_1fr] gap-3">
             <button onClick={() => run("dl", () => saveToGallery(current, `${config.event_title.slice(0, 20)}-${s.id}.${ext}`))} className="btn btn-accent min-h-16 whitespace-nowrap px-3 text-lg">
               {busy === "dl" ? <Loader2 className="size-6 animate-spin" /> : <Download className="size-6" />} {t("p_save")}
@@ -179,8 +220,43 @@ export default function GuestPage() {
           </div>
         )}
 
+        {/* ---- guest's own design (admin toggle) ---- */}
+        {config.guest_restyle && !editing && view !== "raw" && (styling ? (
+          <div className="on-banner animate-rise space-y-4 rounded-3xl p-4 shadow-lg" style={{ background: "var(--banner)", boxShadow: "0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent), 0 14px 34px -16px rgb(0 0 0 / .35)" }}>
+            <p className="text-lg font-black" style={{ color: "var(--ink)" }}>🎨 בחרו עיצוב לתמונה</p>
+            <ChipRow title="✂️ צורת התמונה" options={PHOTO_SHAPES} value={styled?.photo_shape} onPick={(v) => setDraft((d) => ({ ...d, photo_shape: v }))} />
+            <ChipRow title="🖼️ מסגרת" options={FRAME_OPTIONS.filter((o) => o.value !== "custom_png" || template.frame_style === "custom_png")} value={styled?.frame_style} onPick={(v) => setDraft((d) => ({ ...d, frame_style: v }))} />
+            {polaroid && <ChipRow title="💌 מסגרת לברכה" options={BLESSING_FRAMES} value={styled?.blessing_frame} onPick={(v) => setDraft((d) => ({ ...d, blessing_frame: v }))} />}
+            {err && <p role="alert" className="text-sm font-bold text-rose-700">{err}</p>}
+            <div className="grid grid-cols-[1fr_auto] gap-2">
+              <button onClick={saveStyle} disabled={saving || !shots} className="btn btn-accent min-h-14 text-lg">
+                {saving ? <Loader2 className="size-5 animate-spin" /> : <Check className="size-5" />} שמירת העיצוב
+              </button>
+              <button onClick={() => setStyling(false)} className="btn btn-ghost min-h-14">ביטול</button>
+            </div>
+          </div>
+        ) : (
+          <section className="on-banner space-y-3 rounded-3xl p-4" style={{ background: "color-mix(in srgb, var(--banner) 85%, transparent)", boxShadow: "inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent)" }}>
+            {styleMsg && <p className="animate-pop flex items-center justify-center gap-2 font-bold" style={{ color: "var(--ink)" }}><Check className="size-5" /> {styleMsg}</p>}
+            <button onClick={startStyle} className="btn btn-ghost min-h-14 w-full text-lg"><Palette className="size-5" /> עיצוב אישי לתמונה</button>
+            <p className="pt-1 text-center text-lg font-black" style={{ color: "var(--ink)" }}>📖 העמוד שלכם בספר האלבום</p>
+            <div className="flex flex-wrap justify-center gap-2">
+              {[["✨ אוטומטי", null] as const, ...albumNames.map((l, i) => [l, i] as const)].map(([l, v]) => (
+                <button key={l} onClick={() => pickAlbum(v)} aria-pressed={(s.album_style ?? null) === v} disabled={busy === "album"}
+                  className="min-h-11 rounded-full px-3.5 text-sm font-bold transition"
+                  style={(s.album_style ?? null) === v ? { background: "var(--accent)", color: "#fff" } : { background: "rgb(255 255 255 / .7)", color: "#44403c" }}>{l}</button>
+              ))}
+            </div>
+            <div className="pointer-events-none mx-auto w-[min(78%,20rem)]" aria-hidden>
+              <div className="paper relative aspect-[3/4] overflow-hidden rounded-md shadow-[0_14px_30px_-14px_rgb(0_0_0/.5)]" dir="rtl" style={{ containerType: "inline-size", background: "#fbf7ee" }}>
+                <PhotoPage s={s} n={1} config={config} onDownload={() => {}} />
+              </div>
+            </div>
+          </section>
+        ))}
+
         {/* ---- blessing ---- */}
-        {editing ? (
+        {styling ? null : editing ? (
           <div className="on-banner animate-rise space-y-3 rounded-3xl p-4 shadow-lg" style={{ background: "var(--banner)", boxShadow: "0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent), 0 14px 34px -16px rgb(0 0 0 / .35)" }}>
             <p className="text-lg font-black" style={{ color: "var(--ink)" }}>{polaroid ? "✍️ כתבו ברכה, והיא תיכתב על הפולארויד" : "💌 כתבו ברכה, והיא תופיע לצד התמונה בספר האלבום"}</p>
             <textarea ref={areaRef} lang="he" dir="rtl" inputMode="text" enterKeyHint="done" autoComplete="off" aria-label="הברכה" value={text} autoFocus rows={3} maxLength={polaroid ? MAX_BLESSING : 280} onChange={(e) => setText(e.target.value)}
@@ -230,5 +306,20 @@ export default function GuestPage() {
         <Link href="/queue" className="btn btn-ghost min-h-14 text-lg">{t("p_again")}</Link>
       </div>
     </main>
+  );
+}
+
+function ChipRow<T extends string>({ title, options, value, onPick }: { title: string; options: { value: T; label: string }[]; value: T | undefined; onPick: (v: T) => void }) {
+  return (
+    <div className="space-y-2">
+      <p className="text-sm font-black" style={{ color: "var(--ink)" }}>{title}</p>
+      <div className="flex flex-wrap gap-2">
+        {options.map((o) => (
+          <button key={o.value} onClick={() => onPick(o.value)} aria-pressed={value === o.value}
+            className="min-h-11 rounded-full px-3.5 text-sm font-bold transition"
+            style={value === o.value ? { background: "var(--accent)", color: "#fff" } : { background: "rgb(255 255 255 / .75)", color: "#44403c" }}>{o.label}</button>
+        ))}
+      </div>
+    </div>
   );
 }
