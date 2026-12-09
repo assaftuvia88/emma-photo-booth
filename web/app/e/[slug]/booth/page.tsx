@@ -220,10 +220,39 @@ export default function BoothPage() {
     };
   }, []);
   const [activating, setActivating] = useState(false);
+  // fullscreen could not start by itself (the camera prompt used up the tap): ask for one more tap
+  const [fsPrompt, setFsPrompt] = useState(false);
+  const isFullscreen = () => {
+    const d = document as Document & { webkitFullscreenElement?: Element | null };
+    return !!(d.fullscreenElement ?? d.webkitFullscreenElement);
+  };
+  /** Fullscreen on the booth element itself (not <html>): the browser then sizes it to the whole screen,
+   *  which avoids iPad Safari's stale-viewport strip at the bottom. Resolves true when it is on. */
+  const goFullscreen = async (): Promise<boolean> => {
+    if (isFullscreen()) return true;
+    const el = (mainRef.current ?? document.documentElement) as HTMLElement & { webkitRequestFullscreen?: () => void };
+    try {
+      if (el.requestFullscreen) await el.requestFullscreen();
+      else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+      else return false;
+    } catch { return false; }
+    await sleep(250);
+    return isFullscreen();
+  };
+  const canFullscreen = () => {
+    const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
+    return !!(el.requestFullscreen || el.webkitRequestFullscreen);
+  };
   const activate = async () => {
     if (activating) return;
     setActivating(true);
     try { unlockAudio(); } catch { /* sound is optional */ }
+    // camera already allowed (no prompt will show): go fullscreen right away, while the tap still counts
+    let fsStarted: Promise<boolean> | null = null;
+    try {
+      const st = await navigator.permissions?.query({ name: "camera" as PermissionName });
+      if (st?.state === "granted") fsStarted = goFullscreen();
+    } catch { /* Permissions API without "camera" (older Safari): decide after the camera starts */ }
     try {
       if (!navigator.mediaDevices?.getUserMedia) {
         setCamError(window.isSecureContext
@@ -237,14 +266,10 @@ export default function BoothPage() {
       clearTimeout(slow);
       if (ok) {
         setCamError(null); setPhase("ready");
-        // camera permission first, then fullscreen. Safari may refuse fullscreen once the permission
-        // prompt has used up the tap; then the corner "מסך מלא" button finishes it with one more tap.
-        try {
-          // fullscreen the booth element itself (not <html>): the browser then sizes it to the whole
-          // screen, which avoids iPad Safari's stale-viewport strip at the bottom
-          const el = (mainRef.current ?? document.documentElement) as HTMLElement & { webkitRequestFullscreen?: () => void };
-          if (el.requestFullscreen) el.requestFullscreen().catch(() => {}); else el.webkitRequestFullscreen?.();
-        } catch { /* optional */ }
+        // camera permission first, then fullscreen. If the permission prompt used up the tap, Safari refuses
+        // fullscreen here; then a big "מסך מלא" button asks for one more tap.
+        const on = (await fsStarted) || (await goFullscreen());
+        if (!on && canFullscreen()) setFsPrompt(true);
       }
     } catch (e) {
       setCamError(`לא הצלחנו להפעיל: ${(e as Error).message}`);
@@ -876,6 +901,15 @@ export default function BoothPage() {
       {flash > 0 && <div key={flash} className="animate-flash pointer-events-none absolute inset-0 z-40 bg-white" />}
 
       {phase !== "setup" && <FullscreenButton />}
+      {fsPrompt && (
+        <div className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-5 bg-black/60 backdrop-blur-sm">
+          <button type="button" onClick={async () => { await goFullscreen(); setFsPrompt(false); }}
+            className="btn btn-accent min-h-24 px-14 text-[clamp(1.8rem,4vw,2.8rem)] font-black shadow-2xl">
+            <Maximize className="size-10" /> מסך מלא
+          </button>
+          <button type="button" onClick={() => setFsPrompt(false)} className="text-lg font-bold text-white/80 underline underline-offset-4">לא עכשיו</button>
+        </div>
+      )}
     </main>
   );
 }
@@ -1139,14 +1173,22 @@ function DoneScreen({ config, result, onReset, onRetryUpload, minimal = false }:
 function FullscreenButton() {
   const [show, setShow] = useState(false);
   useEffect(() => {
-    const on = () => setShow(!!document.documentElement.requestFullscreen && !document.fullscreenElement);
+    const on = () => {
+      const d = document as Document & { webkitFullscreenElement?: Element | null };
+      const el = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
+      setShow(!!(el.requestFullscreen || el.webkitRequestFullscreen) && !(d.fullscreenElement ?? d.webkitFullscreenElement));
+    };
     on();
     document.addEventListener("fullscreenchange", on);
-    return () => document.removeEventListener("fullscreenchange", on);
+    document.addEventListener("webkitfullscreenchange", on);
+    return () => { document.removeEventListener("fullscreenchange", on); document.removeEventListener("webkitfullscreenchange", on); };
   }, []);
   if (!show) return null;
   return (
-    <button onClick={() => (document.getElementById("booth-root") ?? document.documentElement).requestFullscreen().catch(() => {})}
+    <button onClick={() => {
+      const el = (document.getElementById("booth-root") ?? document.documentElement) as HTMLElement & { webkitRequestFullscreen?: () => void };
+      if (el.requestFullscreen) el.requestFullscreen().catch(() => {}); else el.webkitRequestFullscreen?.();
+    }}
       className="absolute left-3 top-3 z-30 rounded-full bg-black/20 p-2 text-white opacity-40 hover:opacity-90" title="מסך מלא" aria-label="מסך מלא">
       <Maximize className="size-5" />
     </button>
