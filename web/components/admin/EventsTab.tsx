@@ -90,7 +90,7 @@ export default function EventsTab({ pin, current, events, onSwitch, onChanged }:
   };
 
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
       <div className="space-y-5">
         <Section title={`🔗 הלינקים של «${current.event_title}»`}>
           <p className="-mt-2 text-sm text-slate-500">לכל אירוע כתובות משלו: <b dir="ltr">{eventPath(current.slug, "/…")}</b>. התמונות, התור והעיצוב נפרדים לגמרי.</p>

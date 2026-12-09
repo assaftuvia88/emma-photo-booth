@@ -112,7 +112,7 @@ export default function GreenScreenTab({ pin, saved }: { pin: string; saved: Boo
   };
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
       <div className="lg:order-2">
         <div className="space-y-3 lg:sticky lg:top-20">
           <KeyPreview gs={gs} backdrop={preview} logo={saved.logo_text} />

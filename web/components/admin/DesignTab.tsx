@@ -142,7 +142,7 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
   const multi = draft.enabled_layouts.length > 1;
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
       {/* ---------- Live preview (sticky) ---------- */}
       <div className="lg:order-2">
         <div className="space-y-3 lg:sticky lg:top-20">

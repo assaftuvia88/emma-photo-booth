@@ -67,7 +67,7 @@ export default function CoverTab({ pin, saved }: { pin: string; saved: BoothConf
   };
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
       <div className="lg:order-2">
         <div className="space-y-3 lg:sticky lg:top-20">
           <div className="grid grid-cols-2 gap-4 rounded-2xl bg-gradient-to-br from-stone-200 to-stone-300 p-5">

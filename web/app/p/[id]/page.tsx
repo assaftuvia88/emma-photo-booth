@@ -226,42 +226,7 @@ export default function GuestPage() {
           </div>
         )}
 
-        {/* ---- guest's own design (admin toggle) ---- */}
-        {config.guest_restyle && !editing && view !== "raw" && (styling ? (
-          <div className="on-banner animate-rise space-y-4 rounded-3xl p-4 shadow-lg" style={{ background: "var(--banner)", boxShadow: "0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent), 0 14px 34px -16px rgb(0 0 0 / .35)" }}>
-            <p className="text-lg font-black" style={{ color: "var(--ink)" }}>🎨 בחרו עיצוב לתמונה</p>
-            <ChipRow title="✂️ צורת התמונה" options={PHOTO_SHAPES} value={styled?.photo_shape} onPick={(v) => setDraft((d) => ({ ...d, photo_shape: v }))} />
-            <ChipRow title="🖼️ מסגרת" options={FRAME_OPTIONS.filter((o) => o.value !== "custom_png" || template.frame_style === "custom_png")} value={styled?.frame_style} onPick={(v) => setDraft((d) => ({ ...d, frame_style: v }))} />
-            {polaroid && <ChipRow title="💌 מסגרת לברכה" options={BLESSING_FRAMES} value={styled?.blessing_frame} onPick={(v) => setDraft((d) => ({ ...d, blessing_frame: v }))} />}
-            {err && <p role="alert" className="text-sm font-bold text-rose-700">{err}</p>}
-            <div className="grid grid-cols-[1fr_auto] gap-2">
-              <button onClick={saveStyle} disabled={saving || !shots} className="btn btn-accent min-h-14 text-lg">
-                {saving ? <Loader2 className="size-5 animate-spin" /> : <Check className="size-5" />} שמירת העיצוב
-              </button>
-              <button onClick={() => setStyling(false)} className="btn btn-ghost min-h-14">ביטול</button>
-            </div>
-          </div>
-        ) : (
-          <section className="on-banner space-y-3 rounded-3xl p-4" style={{ background: "color-mix(in srgb, var(--banner) 85%, transparent)", boxShadow: "inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent)" }}>
-            {styleMsg && <p className="animate-pop flex items-center justify-center gap-2 font-bold" style={{ color: "var(--ink)" }}><Check className="size-5" /> {styleMsg}</p>}
-            <button onClick={startStyle} className="btn btn-ghost min-h-14 w-full text-lg"><Palette className="size-5" /> עיצוב אישי לתמונה</button>
-            <p className="pt-1 text-center text-lg font-black" style={{ color: "var(--ink)" }}>📖 העמוד שלכם בספר האלבום</p>
-            <div className="flex flex-wrap justify-center gap-2">
-              {[["✨ אוטומטי", null] as const, ...albumNames.map((l, i) => [l, i] as const)].map(([l, v]) => (
-                <button key={l} onClick={() => pickAlbum(v)} aria-pressed={(s.album_style ?? null) === v} disabled={busy === "album"}
-                  className="min-h-11 rounded-full px-3.5 text-sm font-bold transition"
-                  style={(s.album_style ?? null) === v ? { background: "var(--accent)", color: "#fff" } : { background: "rgb(255 255 255 / .7)", color: "#44403c" }}>{l}</button>
-              ))}
-            </div>
-            <div className="pointer-events-none mx-auto w-[min(78%,20rem)]" aria-hidden>
-              <div className="paper relative aspect-[3/4] overflow-hidden rounded-md shadow-[0_14px_30px_-14px_rgb(0_0_0/.5)]" dir="rtl" style={{ containerType: "inline-size", background: "#fbf7ee" }}>
-                <PhotoPage s={s} n={1} config={config} onDownload={() => {}} />
-              </div>
-            </div>
-          </section>
-        ))}
-
-        {/* ---- blessing ---- */}
+        {/* ---- 1. blessing (first), then 2. the personal design with the album page ---- */}
         {styling ? null : editing ? (
           <div className="on-banner animate-rise space-y-3 rounded-3xl p-4 shadow-lg" style={{ background: "var(--banner)", boxShadow: "0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent), 0 14px 34px -16px rgb(0 0 0 / .35)" }}>
             <p className="text-lg font-black" style={{ color: "var(--ink)" }}>{polaroid ? "✍️ כתבו ברכה, והיא תיכתב על הפולארויד" : "💌 כתבו ברכה, והיא תופיע לצד התמונה בספר האלבום"}</p>
@@ -270,6 +235,15 @@ export default function GuestPage() {
               className="w-full resize-none rounded-2xl border-2 bg-white p-3 text-2xl leading-snug text-slate-800 outline-none transition focus:shadow-[0_0_0_4px_color-mix(in_srgb,var(--accent)_30%,transparent)]"
               style={{ borderColor: "var(--accent)", fontFamily: blessingFont }} />
             <KeyboardHint target={areaRef} />
+            {!polaroid && (
+              // how the blessing will look in the album book (updates while typing)
+              <div className="pointer-events-none mx-auto w-[min(70%,17rem)]" aria-hidden>
+                <p className="mb-1 text-center text-xs font-bold" style={{ color: "var(--ink)", opacity: .7 }}>כך זה ייראה באלבום 📖</p>
+                <div className="paper relative aspect-[3/4] overflow-hidden rounded-md shadow-[0_14px_30px_-14px_rgb(0_0_0/.5)]" dir="rtl" style={{ containerType: "inline-size", background: "#fbf7ee" }}>
+                  <PhotoPage s={{ ...s, guest_message: previewText.trim() || null }} n={1} config={config} onDownload={() => {}} />
+                </div>
+              </div>
+            )}
             <div className="flex items-center justify-between text-xs" style={{ color: "var(--ink)", opacity: .7 }}>
               <span>{polaroid && !shots && !err ? "טוען תצוגה מקדימה…" : ""}</span>
               <span className="tabular-nums" dir="ltr">{text.length}/{polaroid ? MAX_BLESSING : 280}</span>
@@ -305,6 +279,41 @@ export default function GuestPage() {
             </button>
           </section>
         )}
+
+        {/* ---- guest's own design (admin toggle) ---- */}
+        {config.guest_restyle && !editing && view !== "raw" && (styling ? (
+          <div className="on-banner animate-rise space-y-4 rounded-3xl p-4 shadow-lg" style={{ background: "var(--banner)", boxShadow: "0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent), 0 14px 34px -16px rgb(0 0 0 / .35)" }}>
+            <p className="text-lg font-black" style={{ color: "var(--ink)" }}>🎨 בחרו עיצוב לתמונה</p>
+            <ChipRow title="✂️ צורת התמונה" options={PHOTO_SHAPES} value={styled?.photo_shape} onPick={(v) => setDraft((d) => ({ ...d, photo_shape: v }))} />
+            <ChipRow title="🖼️ מסגרת" options={FRAME_OPTIONS.filter((o) => o.value !== "custom_png" || template.frame_style === "custom_png")} value={styled?.frame_style} onPick={(v) => setDraft((d) => ({ ...d, frame_style: v }))} />
+            {polaroid && <ChipRow title="💌 מסגרת לברכה" options={BLESSING_FRAMES} value={styled?.blessing_frame} onPick={(v) => setDraft((d) => ({ ...d, blessing_frame: v }))} />}
+            {err && <p role="alert" className="text-sm font-bold text-rose-700">{err}</p>}
+            <div className="grid grid-cols-[1fr_auto] gap-2">
+              <button onClick={saveStyle} disabled={saving || !shots} className="btn btn-accent min-h-14 text-lg">
+                {saving ? <Loader2 className="size-5 animate-spin" /> : <Check className="size-5" />} שמירת העיצוב
+              </button>
+              <button onClick={() => setStyling(false)} className="btn btn-ghost min-h-14">ביטול</button>
+            </div>
+          </div>
+        ) : (
+          <section className="on-banner space-y-3 rounded-3xl p-4" style={{ background: "color-mix(in srgb, var(--banner) 85%, transparent)", boxShadow: "inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent)" }}>
+            {styleMsg && <p className="animate-pop flex items-center justify-center gap-2 font-bold" style={{ color: "var(--ink)" }}><Check className="size-5" /> {styleMsg}</p>}
+            <button onClick={startStyle} className="btn btn-ghost min-h-14 w-full text-lg"><Palette className="size-5" /> עיצוב אישי לתמונה</button>
+            <p className="pt-1 text-center text-lg font-black" style={{ color: "var(--ink)" }}>📖 העמוד שלכם בספר האלבום</p>
+            <div className="flex flex-wrap justify-center gap-2">
+              {[["✨ אוטומטי", null] as const, ...albumNames.map((l, i) => [l, i] as const)].map(([l, v]) => (
+                <button key={l} onClick={() => pickAlbum(v)} aria-pressed={(s.album_style ?? null) === v} disabled={busy === "album"}
+                  className="min-h-11 rounded-full px-3.5 text-sm font-bold transition"
+                  style={(s.album_style ?? null) === v ? { background: "var(--accent)", color: "#fff" } : { background: "rgb(255 255 255 / .7)", color: "#44403c" }}>{l}</button>
+              ))}
+            </div>
+            <div className="pointer-events-none mx-auto w-[min(78%,20rem)]" aria-hidden>
+              <div className="paper relative aspect-[3/4] overflow-hidden rounded-md shadow-[0_14px_30px_-14px_rgb(0_0_0/.5)]" dir="rtl" style={{ containerType: "inline-size", background: "#fbf7ee" }}>
+                <PhotoPage s={s} n={1} config={config} onDownload={() => {}} />
+              </div>
+            </div>
+          </section>
+        ))}
 
         <Link href={eventPath(config.slug, "/album")} className="btn btn-ghost min-h-14 text-lg">
           <BookOpen className="size-5" /> {t("p_album")}
