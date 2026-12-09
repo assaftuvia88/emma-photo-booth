@@ -28,7 +28,7 @@ function Preview({ t }: { t: StarTemplate | null }) {
       // sample guest: a soft silhouette exactly in the box
       const b = boxRect(t.box, c.width, c.height);
       ctx.fillStyle = "rgba(124,58,237,.55)";
-      const hr = b.w * 0.36;
+      const hr = b.w * 0.26;
       ctx.beginPath(); ctx.arc(b.x + b.w / 2, b.y + hr, hr, 0, Math.PI * 2); ctx.fill();
       ctx.beginPath(); ctx.roundRect(b.x, b.y + hr * 2.1, b.w, b.h - hr * 2.1, b.w * 0.3); ctx.fill();
       if (s.front) ctx.drawImage(s.front.el, 0, 0, c.width, c.height);

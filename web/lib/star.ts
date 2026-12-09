@@ -32,9 +32,9 @@ export async function loadStar(t: StarTemplate): Promise<StarImages> {
   return { bg, back, front, w, h: Math.round(w / aspect) };
 }
 
-/** Where the box is in pixels of a w×h template (body ≈ 0.42 × its height wide). */
+/** Where the box is in pixels of a w×h template (body ≈ 0.3 × its height wide). */
 export function boxRect(box: StarBox, w: number, h: number) {
-  const bh = box.h * h, bw = bh * 0.42;
+  const bh = box.h * h, bw = bh * 0.3;
   return { x: box.cx * w - bw / 2, y: box.bottom * h - bh, w: bw, h: bh };
 }
 
@@ -146,7 +146,7 @@ export function drawStarLive(out: HTMLCanvasElement, s: StarImages, t: StarTempl
   ctx.lineWidth = Math.max(3, W * 0.004);
   ctx.strokeStyle = hint.ok ? "rgba(74,222,128,.95)" : "rgba(255,255,255,.9)";
   ctx.shadowColor = "rgba(0,0,0,.5)"; ctx.shadowBlur = 6;
-  const hr = b.w * 0.36; // head
+  const hr = b.w * 0.26; // head
   ctx.beginPath(); ctx.arc(b.x + b.w / 2, b.y + hr, hr, 0, Math.PI * 2); ctx.stroke();
   ctx.beginPath(); ctx.roundRect(b.x, b.y + hr * 2.1, b.w, b.h - hr * 2.1, b.w * 0.3); ctx.stroke();
   ctx.restore();
@@ -215,7 +215,7 @@ export async function suggestBox(s: StarImages, kind: StarTemplate["kind"], find
     if (star) {
       // stand beside the star, on the side with more room, same height and floor line
       const room = star.x > 1 - (star.x + star.w) ? "left" : "right";
-      const bw = (star.h * H * 0.42) / W;
+      const bw = (star.h * H * 0.3) / W;
       const cx = room === "left" ? Math.max(bw / 2 + 0.02, star.x - bw * 0.65) : Math.min(1 - bw / 2 - 0.02, star.x + star.w + bw * 0.65);
       return { cx, bottom: Math.min(1, star.y + star.h), h: Math.min(1, star.h * 0.98) };
     }
