@@ -3,19 +3,20 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
-import { ArrowRight, Camera, Check, GalleryVertical, Image as ImageIcon, LayoutGrid, Loader2, LogOut, PenLine, SquareUser, Users, X } from "lucide-react";
-import { Backdrop, BoothConfig, Figure, isLayout, LayoutMode, layoutLabel, shotCount } from "@/lib/config";
+import { ArrowRight, Camera, Check, GalleryVertical, Image as ImageIcon, LayoutGrid, Loader2, LogOut, PenLine, SquareUser, Users, X, Star } from "lucide-react";
+import { Backdrop, BoothConfig, Figure, isLayout, StarTemplate, LayoutMode, layoutLabel, shotCount } from "@/lib/config";
 import { useBoothConfig, useThemeVars } from "@/lib/hooks";
 import { supabase } from "@/lib/supabase";
 import { beep, unlockAudio } from "@/lib/beep";
 import { backdropThumb, findBackdrop } from "@/lib/backdrops";
 import { figurePreviewUrl } from "@/lib/figures";
+import { boxRect, loadStar } from "@/lib/star";
 import { BoothStatus, EV_CHECKIN, EV_QUEUE_POKE, EV_STATUS, queuePokePayload, remoteChannel } from "@/lib/remote";
 import { useEventSlug } from "@/lib/event";
 import { DEFAULT_EVENT_SLUG, eventPath } from "@/lib/eventPaths";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import {
-  claimTurn, fetchQueueStatus, fetchTurnPic, joinQueue, leaveQueue, QUEUE_COLUMNS, QueueRow, QueueState, saveToken, setQueueFigure, updateQueue, useQueueToken,
+  claimTurn, fetchQueueStatus, fetchTurnPic, joinQueue, leaveQueue, QUEUE_COLUMNS, QueueRow, QueueState, saveToken, setQueueFigure, setQueueStar, updateQueue, useQueueToken,
 } from "@/lib/queue";
 import CircusLogo from "@/components/circus/CircusLogo";
 import KeyboardHint from "@/components/circus/KeyboardHint";
@@ -23,7 +24,7 @@ import { makeT } from "@/lib/texts";
 import { themeOf } from "@/lib/themes";
 
 const LAYOUT_ICON: Record<LayoutMode, LucideIcon> = {
-  single: ImageIcon, polaroid: SquareUser, strip_3: GalleryVertical, collage_2x2: LayoutGrid,
+  single: ImageIcon, polaroid: SquareUser, strip_3: GalleryVertical, collage_2x2: LayoutGrid, star: Star,
 };
 const POLL_MS = 2500;        // fallback poll while Realtime is not connected
 const POLL_RT_MS = 8000;     // safety poll once Realtime is subscribed
@@ -65,6 +66,33 @@ function BackdropThumb({ b, logo, selected, onPick }: { b: Backdrop; logo: strin
 }
 
 /** Design cards (big, one tap). */
+/** A star template: its scene with the outline of where to stand. */
+function StarThumb({ t, selected, onPick }: { t: StarTemplate; selected: boolean; onPick: () => void }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    let alive = true;
+    loadStar(t).then((s) => {
+      const c = ref.current;
+      if (!alive || !c) return;
+      const k = 320 / s.w;
+      c.width = 320; c.height = Math.round(s.h * k);
+      const ctx = c.getContext("2d")!;
+      for (const l of [s.bg, s.back, s.front]) if (l) ctx.drawImage(l.el, 0, 0, c.width, c.height);
+      const b = boxRect(t.box, c.width, c.height);
+      ctx.setLineDash([6, 4]); ctx.lineWidth = 2.5; ctx.strokeStyle = "#fff"; ctx.shadowColor = "rgba(0,0,0,.6)"; ctx.shadowBlur = 4;
+      ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, b.w * 0.3); ctx.stroke();
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [t]);
+  return (
+    <button type="button" onClick={onPick} aria-pressed={selected} className="flex flex-col items-center gap-1 rounded-2xl p-1.5 transition"
+      style={{ background: selected ? "color-mix(in srgb, var(--accent) 22%, #fff)" : "rgb(255 255 255 / .75)", boxShadow: selected ? "0 0 0 3px var(--accent)" : "none" }}>
+      <canvas ref={ref} className="aspect-[3/2] w-full rounded-xl bg-slate-300 object-cover" />
+      <span className="text-sm font-bold" style={{ color: "#44403c" }}>{t.kind === "you" ? "🦸 " : "⭐ "}{t.name}</span>
+    </button>
+  );
+}
+
 /** A cardboard figure to pose with (or "none"). */
 function FigureThumb({ fig, config, selected, onPick }: { fig: Figure | null; config: BoothConfig; selected: boolean; onPick: () => void }) {
   const [url, setUrl] = useState<string | null>(null);
@@ -110,7 +138,7 @@ function DesignPicker({ layouts, value, onPick }: { layouts: LayoutMode[]; value
   );
 }
 
-type Step = "name" | "design" | "backdrop";
+type Step = "name" | "design" | "backdrop" | "star";
 
 /** Guest phone: register → choose design & circus backdrop → wait (with a blessing) → the phone is the shutter → photo opens. */
 export default function QueuePage() {
@@ -134,7 +162,7 @@ export default function QueuePage() {
   const [now, setNow] = useState(0);
   const [showLine, setShowLine] = useState(false);
   const [line, setLine] = useState<QueueRow[]>([]);
-  const [editing, setEditing] = useState<null | "design" | "backdrop" | "figure">(null);
+  const [editing, setEditing] = useState<null | "design" | "backdrop" | "figure" | "star">(null);
   const [msg, setMsg] = useState<string | null>(null);   // blessing draft (null = untouched → show the saved one)
   const [msgSaved, setMsgSaved] = useState(false);
   const [showBless, setShowBless] = useState(false);
@@ -291,6 +319,14 @@ export default function QueuePage() {
   const shootingNow = booth?.phase === "shooting";
   const myLayout = isLayout(state?.layout_mode) ? state.layout_mode : null;
   const myBackdrop = findBackdrop(backdrops, state?.backdrop_id);
+  // star photo templates
+  const stars = config.star_templates;
+  const myStar = stars.find((x) => x.id === state?.star_id) ?? stars[0] ?? null;
+  const pickStarTpl = async (id: string) => {
+    if (!token) return;
+    try { await setQueueStar(token, id); setState((s) => (s ? { ...s, star_id: id } : s)); } catch (e) { setErr((e as Error).message); }
+    setEditing(null);
+  };
   // cardboard figure: not chosen yet = the first one; "" = none
   const figures = config.figures_enabled ? config.figures : [];
   const myFigure = state?.figure_id === "" ? null : figures.find((f) => f.id === state?.figure_id) ?? figures[0] ?? null;
@@ -305,9 +341,12 @@ export default function QueuePage() {
 
   const nameValue = name ?? (state?.status === "skipped" ? state.name ?? "" : "");
   const guestName = nameValue.trim();
-  const join = async (l: LayoutMode | null, b: string | null) => {
+  const join = async (l: LayoutMode | null, b: string | null, starId: string | null = null) => {
     setBusy(true); setErr(null);
-    try { await joinQueue(config, guestName, l, b); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+    try {
+      const d = await joinQueue(config, guestName, l, b);
+      if (starId) await setQueueStar(d.token, starId).catch(() => {});
+    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
   const nextFromName = () => {
     if (!guestName) { setErr(t("q_name_err")); return; }
@@ -319,7 +358,8 @@ export default function QueuePage() {
   };
   const pickDesign = (l: LayoutMode) => {
     setLayout(l);
-    if (backdrops.length) setStep("backdrop"); else join(l, null);
+    if (l === "star" && stars.length) setStep("star");
+    else if (backdrops.length && l !== "star") setStep("backdrop"); else join(l, null);
   };
   const leave = async () => {
     if (!token || !window.confirm(t("q_leave_confirm"))) return;
@@ -450,6 +490,15 @@ export default function QueuePage() {
                 </>
               )}
 
+              {step === "star" && (
+                <>
+                  <p className="text-2xl font-black">עם מי מצטלמים? ⭐</p>
+                  <div className="grid grid-cols-2 gap-3">
+                    {stars.map((x) => <StarThumb key={x.id} t={x} selected={false} onPick={() => join("star", null, x.id)} />)}
+                  </div>
+                </>
+              )}
+
               {step === "backdrop" && (
                 <>
                   <p className="text-2xl font-black">{t("q_backdrop_title")}</p>
@@ -489,7 +538,18 @@ export default function QueuePage() {
                 <span className="text-sm font-bold" style={{ color: "var(--ink)" }}>סוג תמונה: <b>{myLayout ? layoutLabel(myLayout) : "—"}</b></span>
                 {layouts.length > 1 && <button onClick={() => setEditing(editing === "design" ? null : "design")} aria-expanded={editing === "design"} className="-my-2 min-h-11 px-2 text-sm font-bold underline">שינוי</button>}
               </div>
-              {backdrops.length > 0 && (
+              {myLayout === "star" && stars.length > 0 && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold" style={{ color: "var(--ink)" }}>כוכב: <b>{myStar?.name ?? "—"}</b></span>
+                  <button onClick={() => setEditing(editing === "star" ? null : "star")} aria-expanded={editing === "star"} className="-my-2 min-h-11 px-2 text-sm font-bold underline">שינוי</button>
+                </div>
+              )}
+              {editing === "star" && (
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  {stars.map((x) => <StarThumb key={x.id} t={x} selected={x.id === myStar?.id} onPick={() => pickStarTpl(x.id)} />)}
+                </div>
+              )}
+              {backdrops.length > 0 && myLayout !== "star" && (
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-bold" style={{ color: "var(--ink)" }}>רקע: <b>{myBackdrop?.name ?? "—"}</b></span>
                   <button onClick={() => setEditing(editing === "backdrop" ? null : "backdrop")} aria-expanded={editing === "backdrop"} className="-my-2 min-h-11 px-2 text-sm font-bold underline">שינוי</button>

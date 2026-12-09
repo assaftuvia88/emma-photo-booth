@@ -1484,3 +1484,65 @@ begin
     'current_name', v_current, 'server_now', now(),
     'layout_mode', e.layout_mode, 'backdrop_id', e.backdrop_id, 'pending_message', e.pending_message, 'figure_id', e.figure_id);
 end $$;
+
+-- ---------------------------------------------------------------------
+-- 24. "Star" photos: a 5th photo type with templates (pose next to a star / you are the star).
+-- ---------------------------------------------------------------------
+alter table public.booth_config drop constraint if exists booth_config_layout_mode_check;
+alter table public.booth_config add constraint booth_config_layout_mode_check
+  check (layout_mode in ('single','polaroid','strip_3','collage_2x2','star'));
+alter table public.booth_config drop constraint if exists booth_config_enabled_layouts_check;
+alter table public.booth_config add constraint booth_config_enabled_layouts_check check (
+  jsonb_typeof(enabled_layouts) = 'array' and jsonb_array_length(enabled_layouts) between 1 and 5
+  and enabled_layouts <@ '["single","polaroid","strip_3","collage_2x2","star"]'::jsonb);
+alter table public.photo_sessions drop constraint if exists photo_sessions_layout_mode_check;
+alter table public.photo_sessions add constraint photo_sessions_layout_mode_check
+  check (layout_mode is null or layout_mode in ('single','polaroid','strip_3','collage_2x2','star'));
+alter table public.booth_queue drop constraint if exists booth_queue_layout_mode_check;
+alter table public.booth_queue add constraint booth_queue_layout_mode_check
+  check (layout_mode is null or layout_mode in ('single','polaroid','strip_3','collage_2x2','star'));
+
+alter table public.booth_config add column if not exists star_templates jsonb not null default '[]'::jsonb;
+alter table public.booth_config drop constraint if exists booth_config_star_templates_check;
+alter table public.booth_config add constraint booth_config_star_templates_check
+  check (jsonb_typeof(star_templates) = 'array' and pg_column_size(star_templates) < 32768);
+
+alter table public.booth_queue add column if not exists star_id text;
+grant select (star_id) on public.booth_queue to anon, authenticated;
+
+create or replace function public.queue_set_star(p_token uuid, p_star text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare v_event int; v_ok text;
+begin
+  select q.event_id into v_event from public.booth_queue q join public.booth_queue_tokens k on k.entry_id = q.id
+   where k.token = p_token and q.status in ('waiting','active');
+  if v_event is null then return; end if;
+  select t ->> 'id' into v_ok from public.booth_config c, jsonb_array_elements(c.star_templates) t
+   where c.id = v_event and t ->> 'id' = p_star limit 1;
+  if v_ok is null then return; end if;
+  update public.booth_queue q set star_id = v_ok
+    from public.booth_queue_tokens k where k.entry_id = q.id and k.token = p_token;
+end $$;
+grant execute on function public.queue_set_star(uuid, text) to anon, authenticated;
+
+
+-- the phone also needs the chosen star template
+create or replace function public.queue_status(p_token uuid) returns json
+language plpgsql security definer set search_path = '' as $$
+declare e public.booth_queue; v_ahead int; v_busy boolean; v_current text;
+begin
+  select q.* into e from public.booth_queue q
+    join public.booth_queue_tokens k on k.entry_id = q.id where k.token = p_token;
+  if not found then return json_build_object('status', 'unknown'); end if;
+  perform public.queue_tick(e.event_id);
+  select q.* into e from public.booth_queue q where q.id = e.id;
+  select count(*) into v_ahead from public.booth_queue where event_id = e.event_id and status = 'waiting' and created_at < e.created_at;
+  select exists (select 1 from public.booth_queue where event_id = e.event_id and status in ('active','shooting') and id <> e.id) into v_busy;
+  select name into v_current from public.booth_queue where event_id = e.event_id and status in ('active','shooting') order by activated_at desc limit 1;
+  return json_build_object(
+    'entry_id', e.id, 'status', e.status, 'name', e.name, 'event_id', e.event_id,
+    'ahead', v_ahead + case when v_busy and e.status = 'waiting' then 1 else 0 end,
+    'turn_expires_at', e.turn_expires_at, 'session_id', e.session_id,
+    'current_name', v_current, 'server_now', now(),
+    'layout_mode', e.layout_mode, 'backdrop_id', e.backdrop_id, 'pending_message', e.pending_message, 'figure_id', e.figure_id, 'star_id', e.star_id);
+end $$;

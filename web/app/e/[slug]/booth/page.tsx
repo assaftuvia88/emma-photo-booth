@@ -2,8 +2,8 @@
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
-import { AlertTriangle, ArrowLeft, Camera, Check, GalleryVertical, Hand, Image as ImageIcon, LayoutGrid, Loader2, LucideIcon, Maximize, QrCode, RefreshCw, Send, Smile, SquareUser, Trash2 } from "lucide-react";
-import { BoothConfig, Figure, isLayout, LayoutMode, layoutLabel, newSessionId, pickPrompts, pickTemplate, resolveLayout, shotCount, siteUrl } from "@/lib/config";
+import { AlertTriangle, ArrowLeft, Camera, Check, GalleryVertical, Hand, Image as ImageIcon, LayoutGrid, Loader2, LucideIcon, Maximize, QrCode, RefreshCw, Send, Smile, SquareUser, Trash2, Star } from "lucide-react";
+import { BoothConfig, Figure, isLayout, StarTemplate, LayoutMode, layoutLabel, newSessionId, pickPrompts, pickTemplate, resolveLayout, shotCount, siteUrl } from "@/lib/config";
 import Screensaver from "@/components/circus/Screensaver";
 import { makeT, T } from "@/lib/texts";
 import { themeOf } from "@/lib/themes";
@@ -12,6 +12,7 @@ import { ChromaKeyer } from "@/lib/chroma";
 import { loadSegmenter, PersonMask, segmentFrame } from "@/lib/segment";
 import { figureImage, figurePreviewUrl, placeFigure } from "@/lib/figures";
 import { computeGeometry } from "@/lib/geometry";
+import { composeStar, drawStarLive, loadStar, StarHint, StarImages } from "@/lib/star";
 
 /** The figure for a turn: the guest's choice; not chosen = the first one; "" = none. */
 function pickFigure(cfg: BoothConfig, id: string | null | undefined): Figure | null {
@@ -37,6 +38,11 @@ function looksBlack(img: Img): boolean {
 function slotAspect(cfg: BoothConfig): number {
   const s = computeGeometry(cfg).slots[0];
   return s && s.h > 0 ? s.w / s.h : 16 / 9;
+}
+
+/** The star template for a turn: the guest's choice, otherwise the first one. */
+function pickStar(cfg: BoothConfig, id: string | null | undefined): StarTemplate | null {
+  return cfg.star_templates.find((t) => t.id === id) ?? cfg.star_templates[0] ?? null;
 }
 
 /** "no mask yet": the whole frame counts as person, i.e. the plain camera picture */
@@ -122,6 +128,9 @@ export default function BoothPage() {
   const [stage, setStage] = useState<"instruction" | "countdown">("instruction"); // inside a shot
   const [runBackdrop, setRunBackdrop] = useState<string | null>(null); // backdrop of the session being shot
   const [runFigure, setRunFigure] = useState<Figure | null>(null);       // cardboard figure of the session being shot
+  const [runStar, setRunStar] = useState<string | null>(null);           // star template of the session being shot
+  const starHintRef = useRef<StarHint | null>(null);
+  const [starHint, setStarHint] = useState<StarHint | null>(null);
   const [runEntry, setRunEntry] = useState<string | null>(null); // queue turn being shot
   const boothId = useRef(Math.random().toString(36).slice(2, 12)).current;
   const previewRef = useRef<HTMLCanvasElement>(null);           // green-screen live preview
@@ -415,7 +424,7 @@ export default function BoothPage() {
   /** Starts a full session; resolves false when the booth could not start one right now. */
   const runSession = useCallback(async (
     requested?: LayoutMode, queueEntryId: string | null = null,
-    opts: { backdropId?: string | null; message?: string | null; figureId?: string | null } = {},
+    opts: { backdropId?: string | null; message?: string | null; figureId?: string | null; starId?: string | null } = {},
   ): Promise<boolean> => {
     const live = configRef.current;
     if (busyRef.current || !live) return false;
@@ -435,7 +444,18 @@ export default function BoothPage() {
       const caps: Img[] = [];
       // green screen: prepare the full-resolution compositor with the guest's backdrop
       let keyed: { keyer: ChromaKeyer; seg?: Awaited<ReturnType<typeof loadSegmenter>> | null; ai?: boolean } | null = null;
-      if (live.chroma_enabled) {
+      // "star" photo: its own scene (template) instead of a backdrop / figure
+      const tmpl = layout === "star" ? pickStar(live, opts.starId) : null;
+      let star: { t: StarTemplate; imgs: StarImages; seg: Awaited<ReturnType<typeof loadSegmenter>> | null } | null = null;
+      if (tmpl) {
+        const [imgs, seg] = await Promise.all([
+          loadStar(tmpl),
+          Promise.race([loadSegmenter(), sleep(4000).then(() => null)]).catch(() => null),
+        ]);
+        star = { t: tmpl, imgs, seg };
+        setRunStar(tmpl.id);
+      } else setRunStar(null);
+      if (live.chroma_enabled && !tmpl) {
         const bd = findBackdrop(live.backdrops, opts.backdropId);
         if (bd) {
           try {
@@ -452,7 +472,7 @@ export default function BoothPage() {
         }
       }
       // the cardboard figure the guests pose with (stands in every shot)
-      const fig = pickFigure(live, opts.figureId);
+      const fig = tmpl ? null : pickFigure(live, opts.figureId);
       const figImg = fig ? await figureImage(fig, live).catch(() => null) : null;
       setRunFigure(fig && figImg ? fig : null);
       setResult((r) => { if (r) URL.revokeObjectURL(r.localUrl); return null; });
@@ -469,6 +489,15 @@ export default function BoothPage() {
         setStage("instruction");                           // big instruction first…
         await sleep(i === 0 ? 2400 : 2000);
         setStage("countdown");                             // …then the camera and 3-2-1
+        // star photo: first guide the guest into the outline (up to 10 s), then count down
+        if (star) {
+          const until = Date.now() + 10_000;
+          let okSince = 0;
+          while (aliveRef.current && Date.now() < until) {
+            if (starHintRef.current?.ok) { okSince ||= Date.now(); if (Date.now() - okSince > 700) break; } else okSince = 0;
+            await sleep(150);
+          }
+        }
         for (let s = cfg.countdown_seconds; s >= 1; s--) {
           setCount(s);
           beep(s === 1 ? 990 : 784, 160);
@@ -477,7 +506,12 @@ export default function BoothPage() {
         setCount(null);
         const raw = capture(keyed);
         if (!raw) throw new Error("המצלמה עוד לא מוכנה");
-        const cap = fig && figImg ? placeFigure(raw, figImg, fig.side, fig.scale, slotAspect(cfg)) : raw;
+        let cap = fig && figImg ? placeFigure(raw, figImg, fig.side, fig.scale, slotAspect(cfg)) : raw;
+        if (star) {
+          let mask: PersonMask | null = null;
+          try { mask = star.seg && videoRef.current ? segmentFrame(star.seg, videoRef.current, null) : null; } catch (e) { console.warn("segment failed", e); }
+          cap = composeStar(raw, mask, star.imgs, star.t);
+        }
         shutter();
         setFlash((f) => f + 1);
         caps.push(cap);
@@ -620,7 +654,7 @@ export default function BoothPage() {
     if (!mine) return;
     // the guest's blessing draft is private: readable only while their own turn is shooting
     const message = row.pending_message ?? await fetchShootingMessage(row.id);
-    const started = await runSession(row.layout_mode ?? undefined, row.id, { backdropId: row.backdrop_id, message, figureId: row.figure_id ?? null });
+    const started = await runSession(row.layout_mode ?? undefined, row.id, { backdropId: row.backdrop_id, message, figureId: row.figure_id ?? null, starId: row.star_id ?? null });
     if (!started) handledRef.current.delete(row.id); // booth busy → picked up again on the next refresh
   });
   useEffect(() => {
@@ -747,6 +781,49 @@ export default function BoothPage() {
     return () => { alive = false; cancelAnimationFrame(raf); if (vfc) video?.cancelVideoFrameCallback?.(vfc); };
   }, [previewOn, previewBackdropId, config?.chroma_mode, config?.chroma_key_color, config?.chroma_similarity, config?.chroma_smoothness, config?.chroma_spill, config?.realism, config?.logo_text, config?.backdrops]);
 
+  // ---------- "star" photo live view: the scene, the guest in it, the outline to step into, and directions ----------
+  const starRef = useRef<HTMLCanvasElement>(null);
+  const starLiveId = !config ? null
+    : phase === "shooting" ? runStar
+    : phase === "ready" && queueOn && queueActive?.layout_mode === "star" ? (pickStar(config, queueActive.star_id)?.id ?? null)
+    : phase === "ready" && !queueOn && config.enabled_layouts[Math.min(choice, config.enabled_layouts.length - 1)] === "star" ? (pickStar(config, null)?.id ?? null)
+    : null;
+  useEffect(() => {
+    const cfg = configRef.current;
+    const t = starLiveId && cfg ? cfg.star_templates.find((x) => x.id === starLiveId) : null;
+    const canvas = starRef.current;
+    if (!t || !canvas) { starHintRef.current = null; setStarHint(null); return; }
+    let alive = true, raf = 0, lastSeg = 0, segEvery = 120, lastText = "";
+    let seg: Awaited<ReturnType<typeof loadSegmenter>> | null = null;
+    let mask: PersonMask | null = null;
+    let imgs: StarImages | null = null;
+    loadSegmenter().then((s) => { if (alive) seg = s; }).catch(() => {});
+    loadStar(t).then((s) => {
+      if (!alive) return;
+      imgs = s;
+      const k = Math.min(1, 1280 / s.w);
+      canvas.width = Math.round(s.w * k); canvas.height = Math.round(s.h * k);
+    });
+    const loop = (now: number) => {
+      if (!alive) return;
+      raf = requestAnimationFrame(loop);
+      const v = videoRef.current;
+      if (!imgs || !v || !v.videoWidth || v.readyState < 2) return;
+      if (phaseRef.current === "shooting" && stageRef.current === "instruction") return;
+      if (seg && now - lastSeg >= segEvery) {
+        const t0 = performance.now();
+        try { mask = segmentFrame(seg, v, mask) ?? mask; } catch { /* keep the last mask */ }
+        segEvery = Math.min(400, Math.max(100, (performance.now() - t0) * 4));
+        lastSeg = now;
+      }
+      const hint = drawStarLive(canvas, imgs, t, v, mask);
+      starHintRef.current = hint;
+      if (hint.text + hint.arrow !== lastText) { lastText = hint.text + hint.arrow; setStarHint(hint); }
+    };
+    raf = requestAnimationFrame(loop);
+    return () => { alive = false; cancelAnimationFrame(raf); };
+  }, [starLiveId]);
+
   // AI background: start loading the person detector as soon as the booth runs, so the first shot never waits
   const aiBg = !!config?.chroma_enabled && config?.chroma_mode === "ai";
   useEffect(() => {
@@ -755,7 +832,7 @@ export default function BoothPage() {
   }, [aiBg, phase]);
 
   // ---------- the figure shown next to the guests in the live view ----------
-  const shownFigure = !config ? null
+  const shownFigure = !config || starLiveId ? null
     : phase === "shooting" ? runFigure
     : phase === "ready" ? (queueOn ? (queueActive ? pickFigure(config, queueActive.figure_id) : null) : pickFigure(config, null))
     : null;
@@ -826,6 +903,20 @@ export default function BoothPage() {
             height: `${Math.round(94 * Math.max(0.4, Math.min(1.3, figureView.scale)))}%`,
             maxWidth: `calc(min(100vw, ${(figureView.aspect * 100).toFixed(1)}vh) * 0.45)`,
           }} />
+      )}
+
+      {/* star photo: the scene with the guest in it + where to stand */}
+      {starLiveId && (
+        <div className="absolute inset-0 z-[4] flex items-center justify-center bg-black">
+          <canvas ref={starRef} aria-hidden className="max-h-full max-w-full object-contain" />
+          {starHint && (phase === "ready" || stage === "countdown") && (
+            <div className={`absolute left-1/2 top-[5vh] flex -translate-x-1/2 items-center gap-3 rounded-full px-7 py-3 text-[clamp(1.5rem,3.6vw,2.6rem)] font-black shadow-2xl ${starHint.ok ? "bg-emerald-500 text-white" : "bg-white/95 text-slate-900"}`}>
+              {starHint.arrow === "left" && <span className="animate-pulse text-[1.4em]">⬅️</span>}
+              <span>{starHint.text}</span>
+              {starHint.arrow === "right" && <span className="animate-pulse text-[1.4em]">➡️</span>}
+            </div>
+          )}
+        </div>
       )}
 
       {/* scrim over the camera: soft vignette + top/bottom fades in the event colour, so text stays legible */}
@@ -1045,6 +1136,7 @@ const LAYOUT_ICON: Record<LayoutMode, LucideIcon> = {
   polaroid: SquareUser,
   strip_3: GalleryVertical,
   collage_2x2: LayoutGrid,
+  star: Star,
 };
 
 /** A few twinkling sparkles around the title (decoration only). */

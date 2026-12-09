@@ -112,7 +112,7 @@ export const THEMES: Record<ThemeId, Theme> = {
 
 export const themeOf = (c: Pick<BoothConfig, "theme"> | null | undefined): Theme => THEMES[c?.theme ?? "circus"] ?? THEMES.circus;
 
-const ASPECT: Record<LayoutMode, TemplateFields["aspect_ratio"]> = { polaroid: "4:5", collage_2x2: "3:2", single: "2:3", strip_3: "9:16" };
+const ASPECT: Record<LayoutMode, TemplateFields["aspect_ratio"]> = { polaroid: "4:5", collage_2x2: "3:2", single: "2:3", strip_3: "9:16", star: "3:2" };
 
 /** The visual design of one layout in a theme. */
 function templateFor(t: Theme, layout: LayoutMode): Partial<TemplateFields> {
@@ -133,7 +133,7 @@ function templateFor(t: Theme, layout: LayoutMode): Partial<TemplateFields> {
 
 /** Everything a theme changes, as a config patch (texts, prompts, logo and event details are kept). */
 export function themePatch(t: Theme, cfg: BoothConfig): Partial<BoothConfig> {
-  const layouts: LayoutMode[] = ["polaroid", "collage_2x2", "single", "strip_3"];
+  const layouts: LayoutMode[] = ["polaroid", "collage_2x2", "single", "strip_3", "star"];
   const templates = Object.fromEntries(layouts.map((l) => [l, templateFor(t, l)])) as BoothConfig["layout_templates"];
   const base = templateFor(t, cfg.layout_mode);
   return {

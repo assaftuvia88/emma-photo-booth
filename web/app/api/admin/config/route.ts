@@ -90,6 +90,33 @@ function sanitizeFigures(v: unknown) {
   return out;
 }
 
+function sanitizeStars(v: unknown) {
+  if (!Array.isArray(v)) return undefined;
+  const out: unknown[] = [];
+  const seen = new Set<string>();
+  const num = (x: unknown, lo: number, hi: number, d: number) => (typeof x === "number" && Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : d);
+  for (const raw of v.slice(0, 24)) {
+    if (!raw || typeof raw !== "object") continue;
+    const t = raw as Record<string, unknown>;
+    const id = typeof t.id === "string" && /^[A-Za-z0-9_-]{1,60}$/.test(t.id) ? t.id : null;
+    const name = typeof t.name === "string" ? t.name.trim().slice(0, 40) : "";
+    if (!id || !name || seen.has(id)) continue;
+    // uploaded images, or a sample shipped with the app (/samples/…)
+    const sample = (u: unknown) => (typeof u === "string" && /^\/samples\/[A-Za-z0-9_-]{1,60}\.(jpg|png)$/.test(u) ? u : null);
+    const bg = t.bg ? backdropUrl(t.bg) ?? overlayUrl(t.bg) ?? sample(t.bg) : null;
+    const back = t.back ? overlayUrl(t.back) ?? null : null;
+    const front = t.front ? overlayUrl(t.front) ?? null : null;
+    if (!bg && !back && !front) continue;
+    const b = (t.box && typeof t.box === "object" ? t.box : {}) as Record<string, unknown>;
+    seen.add(id);
+    out.push({
+      id, name, kind: t.kind === "you" ? "you" : "with", bg, back, front,
+      box: { cx: num(b.cx, 0, 1, 0.5), bottom: num(b.bottom, 0.2, 1.1, 0.98), h: num(b.h, 0.1, 1.2, 0.75) },
+    });
+  }
+  return out;
+}
+
 /** Visual fields only (used for the base config and for every per-design template). */
 function sanitizeTemplate(c: Record<string, unknown>) {
   const out: Record<string, unknown> = {
@@ -167,6 +194,7 @@ function sanitize(c: Record<string, unknown>) {
     chroma_mode: c.chroma_mode === "ai" || c.chroma_mode === "green" ? c.chroma_mode : undefined,
     figures_enabled: typeof c.figures_enabled === "boolean" ? c.figures_enabled : undefined,
     figures: sanitizeFigures(c.figures),
+    star_templates: sanitizeStars(c.star_templates),
     chroma_key_color: color(c.chroma_key_color),
     chroma_similarity: unit(c.chroma_similarity),
     chroma_smoothness: unit(c.chroma_smoothness),

@@ -1,5 +1,5 @@
 import type { ThemeId } from "./themes";
-export type LayoutMode = "single" | "polaroid" | "strip_3" | "collage_2x2";
+export type LayoutMode = "single" | "polaroid" | "strip_3" | "collage_2x2" | "star";
 export type AspectRatio = "3:2" | "2:3" | "4:5" | "1:1" | "9:16";
 export type FrameStyle = "none" | "clean_border" | "double_gold" | "confetti" | "custom_png" | "marquee" | "stars" | "stripes" | "film" | "sparkles" | "leaves" | "planets" | "bubbles";
 /** the cut of each photo (lib/shapes.ts) */
@@ -57,6 +57,8 @@ export interface BoothConfig {
   chroma_mode: ChromaMode;
   /** cardboard figures guests can pose with (lib/figures.ts) */
   figures_enabled: boolean;
+  /** templates for the "star" photo type */
+  star_templates: StarTemplate[];
   figures: Figure[];
   chroma_key_color: string;
   chroma_similarity: number;
@@ -239,6 +241,7 @@ export const DEFAULT_CONFIG: BoothConfig = {
   chroma_enabled: false,
   chroma_mode: "green",
   figures_enabled: false,
+  star_templates: [],
   figures: [
     { id: "footballer", name: "כוכב הכדורגל", src: "builtin:footballer", side: "right", scale: 1 },
     { id: "ringmaster", name: "מנהל הקרקס", src: "builtin:ringmaster", side: "right", scale: 1 },
@@ -274,6 +277,7 @@ export const SHOTS_BY_LAYOUT: Record<LayoutMode, number> = {
   polaroid: 1,
   strip_3: 3,
   collage_2x2: 4,
+  star: 1,
 };
 
 export const shotCount = (l: LayoutMode) => SHOTS_BY_LAYOUT[l] ?? 4;
@@ -283,6 +287,7 @@ export const LAYOUT_OPTIONS: { value: LayoutMode; label: string }[] = [
   { value: "polaroid", label: "פולארויד" },
   { value: "strip_3", label: "סטריפ 3 תמונות" },
   { value: "collage_2x2", label: "קולאז' 2×2" },
+  { value: "star", label: "⭐ תמונה עם כוכב" },
 ];
 
 export const ASPECT_OPTIONS: { value: AspectRatio; label: string }[] = [
@@ -335,6 +340,20 @@ export const BOLD_FONTS: FontFamily[] = ["Heebo", "Rubik", "Karantina", "Frank R
 
 /** A backdrop guests can choose for the green screen. `src` is "builtin:<key>" (drawn in code) or an https image URL. */
 export interface Backdrop { id: string; name: string; src: string }
+
+/**
+ * "Star" photo templates. kind "with": pose next to a star (a photo or cutout the event owner supplies);
+ * kind "you": the guest becomes the star (e.g. a sky + a cape overlay, and the guest "flies").
+ * Layers, back to front: bg → back overlay → the guest (cut out by the AI person mask) → front overlay.
+ * `box` is where the guest should be in the template (0..1 of its width/height): horizontal centre, floor line
+ * (bottom of the body) and body height. The booth guides the guest into it and fits the cut-out exactly.
+ */
+export interface StarBox { cx: number; bottom: number; h: number }
+export interface StarTemplate {
+  id: string; name: string; kind: "with" | "you";
+  bg: string | null; back: string | null; front: string | null;
+  box: StarBox;
+}
 
 /** A cardboard figure to pose with: a built-in original character ("builtin:…") or an uploaded transparent PNG. */
 export interface Figure { id: string; name: string; src: string; side: "left" | "right"; scale: number }
@@ -418,7 +437,7 @@ export const PRESETS: Preset[] = [
   },
 ];
 
-const LAYOUTS: LayoutMode[] = ["single", "polaroid", "strip_3", "collage_2x2"];
+const LAYOUTS: LayoutMode[] = ["single", "polaroid", "strip_3", "collage_2x2", "star"];
 export const isLayout = (v: unknown): v is LayoutMode => LAYOUTS.includes(v as LayoutMode);
 
 export function normalizeConfig(raw: Partial<BoothConfig> | null | undefined): BoothConfig {
@@ -431,6 +450,7 @@ export function normalizeConfig(raw: Partial<BoothConfig> | null | undefined): B
   if (!["circus", "princess", "jungle", "space", "ocean"].includes(c.theme)) c.theme = "circus";
   if (c.chroma_mode !== "ai") c.chroma_mode = "green";
   if (!Array.isArray(c.figures)) c.figures = DEFAULT_CONFIG.figures;
+  if (!Array.isArray(c.star_templates)) c.star_templates = [];
   if (typeof c.screensaver_tagline !== "string") c.screensaver_tagline = "";
   if (!c.texts || typeof c.texts !== "object" || Array.isArray(c.texts)) c.texts = {};
   const bd = Array.isArray(c.backdrops) ? c.backdrops.filter((b) => b && typeof b.id === "string" && typeof b.src === "string") : [];

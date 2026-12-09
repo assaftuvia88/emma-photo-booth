@@ -22,6 +22,7 @@ export interface QueueState {
   layout_mode?: string | null;
   backdrop_id?: string | null;
   figure_id?: string | null;
+  star_id?: string | null;
   pending_message?: string | null;
 }
 
@@ -38,12 +39,13 @@ export interface QueueRow {
   shooting_started_at: string | null;
   backdrop_id: string | null;
   figure_id?: string | null;
+  star_id?: string | null;
   /** Never delivered by select/Realtime (column is private in Postgres); use fetchShootingMessage(). Kept for compatibility. */
   pending_message?: string | null;
 }
 
 /** Exactly the columns anon may SELECT (schema.sql column grants). pending_message is private: a guest's blessing draft. */
-export const QUEUE_COLUMNS = "id,name,status,layout_mode,session_id,created_at,activated_at,turn_expires_at,shooting_started_at,backdrop_id,figure_id";
+export const QUEUE_COLUMNS = "id,name,status,layout_mode,session_id,created_at,activated_at,turn_expires_at,shooting_started_at,backdrop_id,figure_id,star_id";
 
 const TOKEN_KEY = "booth_queue_token";
 
@@ -95,6 +97,12 @@ export async function fetchQueueStatus(token: string): Promise<QueueState> {
 /** The guest's cardboard figure ("" = none). */
 export async function setQueueFigure(token: string, figure: string) {
   const { error } = await supabase().rpc("queue_set_figure", { p_token: token, p_figure: figure });
+  if (error) throw new Error(hebrew(error));
+}
+
+/** The guest's star template (for the "star" photo type). */
+export async function setQueueStar(token: string, star: string) {
+  const { error } = await supabase().rpc("queue_set_star", { p_token: token, p_star: star });
   if (error) throw new Error(hebrew(error));
 }
 

@@ -1,8 +1,9 @@
 "use client";
 import { useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { BookOpen, Images, Link2, Loader2, LogOut, Palette, PersonStanding, Camera, Type, Wand2 } from "lucide-react";
+import { BookOpen, Images, Link2, Loader2, LogOut, Palette, PersonStanding, Star, Camera, Type, Wand2 } from "lucide-react";
 import FiguresTab from "@/components/admin/FiguresTab";
+import StarsTab from "@/components/admin/StarsTab";
 import PinGate from "@/components/PinGate";
 import DesignTab from "@/components/admin/DesignTab";
 import GalleryTab from "@/components/admin/GalleryTab";
@@ -14,7 +15,7 @@ import { useBoothConfig, useEvents } from "@/lib/hooks";
 import { eventPath } from "@/lib/eventPaths";
 import { THEMES } from "@/lib/themes";
 
-type Tab = "events" | "design" | "texts" | "greenscreen" | "figures" | "cover" | "gallery";
+type Tab = "events" | "design" | "texts" | "greenscreen" | "figures" | "stars" | "cover" | "gallery";
 
 /* the event open in the admin is remembered on this device */
 const EV_KEY = "booth_admin_event";
@@ -58,6 +59,7 @@ function Dashboard({ pin, logout }: { pin: string; logout: () => void }) {
               ["texts", "טקסטים", Type],
               ["greenscreen", "רקעים (ירוק / AI)", Wand2],
               ["figures", "דמויות לצילום", PersonStanding],
+              ["stars", "תמונה עם כוכב", Star],
               ["cover", "כריכת האלבום", BookOpen],
               ["gallery", "תמונות", Images],
             ] as const).map(([k, label, Icon]) => (
@@ -87,6 +89,8 @@ function Dashboard({ pin, logout }: { pin: string; logout: () => void }) {
           <GreenScreenTab key={config.id} pin={pin} saved={config} />
         ) : tab === "figures" ? (
           <FiguresTab key={config.id} pin={pin} saved={config} />
+        ) : tab === "stars" ? (
+          <StarsTab key={config.id} pin={pin} saved={config} />
         ) : (
           <CoverTab key={config.id} pin={pin} saved={config} />
         )}
