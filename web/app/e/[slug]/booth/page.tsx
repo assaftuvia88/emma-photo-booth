@@ -182,27 +182,39 @@ export default function BoothPage() {
   // iPad Safari keeps the pre-fullscreen viewport height for CSS (dvh / inset-0), leaving a strip at
   // the bottom in fullscreen. Measure the real height on every resize / fullscreen change instead.
   const mainRef = useRef<HTMLElement>(null);
+  // ?debug=1 shows the measured sizes (to tune fullscreen on a specific iPad)
+  const debugRef = useRef<HTMLParagraphElement>(null);
+  const [debug] = useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).has("debug"));
   useEffect(() => {
+    // a fixed probe pinned to the top and bottom edges: in fullscreen Safari lays it out against the real
+    // visible area, even while window.innerHeight / 100vh still report the old (pre-fullscreen) height
+    const probe = document.createElement("div");
+    probe.setAttribute("aria-hidden", "true");
+    probe.style.cssText = "position:fixed;top:0;bottom:0;left:0;width:1px;visibility:hidden;pointer-events:none;z-index:-1";
+    document.body.appendChild(probe);
     const fit = () => {
       const el = mainRef.current;
       if (!el) return;
-      let h = Math.max(window.innerHeight, window.visualViewport?.height ?? 0, document.documentElement.clientHeight);
+      const inner = Math.max(window.innerHeight, window.visualViewport?.height ?? 0, document.documentElement.clientHeight);
+      const probeH = probe.getBoundingClientRect().height;
       const standalone = window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone;
       const fs = document.fullscreenElement ?? (document as Document & { webkitFullscreenElement?: Element | null }).webkitFullscreenElement;
       const landscape = window.innerWidth > window.innerHeight;
       const screenH = landscape ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height); // iOS reports screen.* in portrait
-      if (standalone) {
-        // Home Screen app (black-translucent status bar): the page runs under the status bar, so the screen is the limit
-        h = Math.max(h, screenH);
-      } else if (fs && screenH - h > 60) {
-        // Safari fullscreen: the status bar stays visible and is not part of the page, so the screen height is too
-        // tall (that cut the bottom off). Only when Safari still reports the old, pre-fullscreen height (toolbar gap)
-        // fall back to the screen minus the status bar.
-        h = screenH - 20;
-      }
+      let h = Math.max(inner, probeH);
+      // Home Screen app (black-translucent status bar): the page runs under the status bar, so the screen is the limit
+      if (standalone) h = Math.max(h, screenH);
+      // fullscreen: never taller than the screen (that cut the bottom off)
+      if (fs) h = Math.min(h, screenH);
       // "important": globals.css gives :fullscreen `height: 100vh !important` (in @layer base), and iPadOS keeps
       // 100vh at the pre-fullscreen height → the bottom strip. Only an inline !important beats a layered !important.
       el.style.setProperty("height", `${Math.round(h)}px`, "important");
+      // if the page is still shorter than the screen, keep it flush with the bottom edge: the leftover strip
+      // then sits at the top, under the clock / battery bar, instead of a gap under the content
+      const gap = fs || standalone ? Math.max(0, Math.round(screenH - h)) : 0;
+      el.style.setProperty("top", `${gap}px`, "important");
+      if (debugRef.current) debugRef.current.textContent =
+        `inner ${window.innerHeight} · vv ${Math.round(window.visualViewport?.height ?? 0)} · client ${document.documentElement.clientHeight} · probe ${Math.round(probeH)} · screen ${screenH} · fs ${fs ? 1 : 0} · app ${standalone ? 1 : 0} → ${Math.round(h)} @${gap}`;
     };
     // iPadOS reports the new size late after rotation / fullscreen / returning to the Home Screen app
     const later = () => { fit(); setTimeout(fit, 150); setTimeout(fit, 600); setTimeout(fit, 1200); };
@@ -223,6 +235,7 @@ export default function BoothPage() {
       document.removeEventListener("fullscreenchange", later);
       document.removeEventListener("webkitfullscreenchange", later);
       window.removeEventListener("orientationchange", later);
+      probe.remove();
     };
   }, []);
   const [activating, setActivating] = useState(false);
@@ -907,6 +920,7 @@ export default function BoothPage() {
       {flash > 0 && <div key={flash} className="animate-flash pointer-events-none absolute inset-0 z-40 bg-white" />}
 
       {phase !== "setup" && <FullscreenButton />}
+      {debug && <p ref={debugRef} dir="ltr" className="pointer-events-none absolute bottom-2 left-2 z-[60] rounded bg-black/70 px-2 py-1 font-mono text-xs text-white" />}
       {fsPrompt && (
         <div className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-5 bg-black/60 backdrop-blur-sm">
           <button type="button" onClick={async () => { await goFullscreen(); setFsPrompt(false); }}
