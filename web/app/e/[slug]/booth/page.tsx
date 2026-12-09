@@ -187,12 +187,18 @@ export default function BoothPage() {
       const el = mainRef.current;
       if (!el) return;
       let h = Math.max(window.innerHeight, window.visualViewport?.height ?? 0, document.documentElement.clientHeight);
-      // Home Screen app / fullscreen on iPad: the screen itself is the real limit (iOS reports screen.* in portrait)
       const standalone = window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone;
       const fs = document.fullscreenElement ?? (document as Document & { webkitFullscreenElement?: Element | null }).webkitFullscreenElement;
-      if (standalone || fs) {
-        const landscape = window.innerWidth > window.innerHeight;
-        h = Math.max(h, landscape ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height));
+      const landscape = window.innerWidth > window.innerHeight;
+      const screenH = landscape ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height); // iOS reports screen.* in portrait
+      if (standalone) {
+        // Home Screen app (black-translucent status bar): the page runs under the status bar, so the screen is the limit
+        h = Math.max(h, screenH);
+      } else if (fs && screenH - h > 60) {
+        // Safari fullscreen: the status bar stays visible and is not part of the page, so the screen height is too
+        // tall (that cut the bottom off). Only when Safari still reports the old, pre-fullscreen height (toolbar gap)
+        // fall back to the screen minus the status bar.
+        h = screenH - 20;
       }
       // "important": globals.css gives :fullscreen `height: 100vh !important` (in @layer base), and iPadOS keeps
       // 100vh at the pre-fullscreen height → the bottom strip. Only an inline !important beats a layered !important.
