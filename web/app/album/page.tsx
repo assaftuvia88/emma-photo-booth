@@ -3,90 +3,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { BookOpen, ChevronLeft, ChevronRight, Download, LayoutGrid, Loader2, X } from "lucide-react";
 import Book from "@/components/album/Book";
 import { BackCover, FrontCover } from "@/components/album/Covers";
-import { BoothConfig, displayImage, PhotoSession, SESSION_COLUMNS } from "@/lib/config";
+import { displayImage, PhotoSession, SESSION_COLUMNS } from "@/lib/config";
+import PhotoPage from "@/components/album/PhotoPage";
 import { useBoothConfig, useThemeVars } from "@/lib/hooks";
 import { supabase } from "@/lib/supabase";
 import { saveToGallery } from "@/lib/download";
-
-const tilt = (id: string) => ((id.charCodeAt(0) + id.charCodeAt(3) * 7) % 7) - 3; // -3..3 deg
-
-/** Photo-corner mounts (four small paper triangles) that hold a print on the page. */
-const CORNERS = [
-  { pos: "right-0 top-0", clip: "polygon(0 0,100% 0,100% 100%)" },
-  { pos: "left-0 top-0", clip: "polygon(0 0,100% 0,0 100%)" },
-  { pos: "right-0 bottom-0", clip: "polygon(100% 0,100% 100%,0 100%)" },
-  { pos: "left-0 bottom-0", clip: "polygon(0 0,100% 100%,0 100%)" },
-];
-const cornerColor = "color-mix(in srgb, var(--accent) 30%, #3a2a22)";
-/** Washi tape with torn, zig-zag ends. */
-const TAPE_CLIP = "polygon(0 0,100% 0,96% 25%,100% 50%,96% 75%,100% 100%,0 100%,4% 75%,0 50%,4% 25%)";
-const tapeBg = "repeating-linear-gradient(-45deg, color-mix(in srgb, var(--accent) 34%, transparent) 0 6px, color-mix(in srgb, var(--accent) 20%, transparent) 6px 12px), rgb(255 255 255 / .45)";
-
-/** One book page per photo session. */
-function PhotoPage({ s, n, config, onDownload }: { s: PhotoSession; n: number; config: BoothConfig; onDownload: (s: PhotoSession) => void }) {
-  const img = displayImage(s)!;
-  const isPolaroid = s.layout_mode === "polaroid";
-  const time = new Date(s.created_at).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" });
-  const font = `"${config.blessing_font}", cursive`;
-
-  return (
-    <div className="relative flex size-full flex-col items-center px-[7cqw] pb-[12cqw] pt-[10cqw]" dir="rtl">
-      {/* running head */}
-      <p className="absolute inset-x-[10cqw] top-[3.6cqw] truncate text-center text-[2.6cqw] tracking-normal text-stone-400" style={{ fontFamily: "var(--font), Heebo, sans-serif" }}>
-        {config.event_title}
-      </p>
-
-      {isPolaroid ? (
-        <div className="flex min-h-0 flex-1 items-center justify-center">
-          <div className="relative" style={{ transform: `rotate(${tilt(s.id)}deg)` }}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={img} alt="" loading="lazy" className="max-h-[96cqw] w-[76cqw] object-contain shadow-[0_1px_2px_rgba(0,0,0,.2),0_12px_24px_-8px_rgba(0,0,0,.4)]" />
-            <span aria-hidden className="absolute -top-[3cqw] left-1/2 h-[7cqw] w-[28cqw] -translate-x-1/2 rotate-[-4deg] shadow-[0_1px_2px_rgba(0,0,0,.12)]"
-              style={{ background: tapeBg, clipPath: TAPE_CLIP }} />
-            {!s.blessing_image_url && s.guest_message && (
-              <p className="mt-[3cqw] text-center text-[6cqw] leading-tight text-stone-700" style={{ fontFamily: font }}>{s.guest_message}</p>
-            )}
-          </div>
-        </div>
-      ) : (
-        <>
-          <div className="flex min-h-0 flex-[1.6] items-center justify-center">
-            <div className="relative max-h-full bg-white p-[1.4cqw] shadow-[0_1px_2px_rgba(0,0,0,.18),0_12px_24px_-10px_rgba(0,0,0,.4)]" style={{ transform: `rotate(${tilt(s.id) * 0.4}deg)` }}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={img} alt="" loading="lazy" className="block max-h-[62cqw] max-w-full object-contain" />
-              {CORNERS.map((c) => (
-                <span key={c.pos} aria-hidden className={`absolute size-[6cqw] ${c.pos}`}
-                  style={{ background: cornerColor, clipPath: c.clip, margin: "-0.8cqw", boxShadow: "inset 0 0 0 1px rgb(255 255 255 / .15)" }} />
-              ))}
-            </div>
-          </div>
-          <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-[3cqw] text-center">
-            {s.guest_message ? (
-              <figure className="relative">
-                <span aria-hidden className="absolute -right-[4cqw] -top-[6cqw] text-[12cqw] leading-none" style={{ color: "color-mix(in srgb, var(--accent) 70%, transparent)", fontFamily: "Georgia, serif" }}>”</span>
-                <blockquote className="text-[7cqw] leading-[1.15] text-stone-700" style={{ fontFamily: font }}>{s.guest_message}</blockquote>
-              </figure>
-            ) : (
-              <span aria-hidden className="text-[5cqw] tracking-[2cqw]" style={{ color: "color-mix(in srgb, var(--accent) 60%, #d6d3d1)" }}>✦✦✦</span>
-            )}
-          </div>
-        </>
-      )}
-
-      {/* footer: time · page number · download */}
-      <div className="absolute inset-x-[6cqw] bottom-[3.2cqw] grid grid-cols-3 items-center text-[3cqw] text-stone-400">
-        <span className="text-right tabular-nums" dir="ltr">{time}</span>
-        <span className="text-center font-semibold tabular-nums text-stone-500" style={{ fontFamily: "Georgia, 'Frank Ruhl Libre', serif" }}>— {n} —</span>
-        <span className="flex justify-end">
-          <button onClick={(e) => { e.stopPropagation(); onDownload(s); }} aria-label={`הורדת תמונה ${n}`}
-            className="relative z-30 flex items-center gap-[1cqw] rounded-full border border-stone-300/70 bg-white/60 px-[2.6cqw] py-[1cqw] text-stone-500 transition hover:bg-white">
-            <Download className="size-[3.4cqw]" /> הורדה
-          </button>
-        </span>
-      </div>
-    </div>
-  );
-}
 
 export default function AlbumPage() {
   const { config } = useBoothConfig();
