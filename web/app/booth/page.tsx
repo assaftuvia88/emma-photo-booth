@@ -334,6 +334,8 @@ export default function BoothPage() {
     const cfg = resolveLayout(live, layout);
     if (phaseRef.current !== "ready" && phaseRef.current !== "done") return false;
     if (phaseRef.current === "done" && pendingRef.current) return false; // never drop an un-uploaded session
+    // a queue turn never cuts the previous guest's result/QR short: retried once the done screen ends
+    if (queueEntryId && phaseRef.current === "done") return false;
     busyRef.current = true;
     unlockAudio();
 
@@ -448,6 +450,7 @@ export default function BoothPage() {
     setThumbs([]);
     setRunEntry(null); // stop announcing the finished turn in the status heartbeat
     setPhase("ready");
+    setTimeout(() => queueReloadRef.current?.(), 300); // a guest waiting to start goes right away
   }, []);
 
   // ---------- triggers: Bluetooth clicker / keyboard ----------
@@ -458,7 +461,9 @@ export default function BoothPage() {
     if (!TRIGGER_KEYS.has(e.key) || e.repeat) return;
     e.preventDefault();
     if (phaseRef.current === "setup") { activate(); return; }
-    if (queueTurnRef.current) return; // queue mode: a guest holds the turn, only their phone starts it
+    // queue mode: shoots start only from a guest's phone (a Bluetooth remote / keyboard must not start
+    // an extra session — it cut the result screen short and replayed the countdown sound)
+    if (configRef.current?.queue_enabled || queueTurnRef.current) return;
     const count = configRef.current?.enabled_layouts.length ?? 1;
     if (count > 1) {
       // several designs: the next guest should pick first
@@ -476,7 +481,7 @@ export default function BoothPage() {
 
   // ---------- trigger: /remote via Supabase Realtime Broadcast ----------
   const onRemoteTrigger = useEffectEvent((layout: LayoutMode | undefined) => {
-    if (queueTurnRef.current) return; // never start a second session over a guest's queue turn
+    if (configRef.current?.queue_enabled || queueTurnRef.current) return; // queue mode: only the guest's phone starts a shoot
     runSession(layout);
   });
   useEffect(() => {

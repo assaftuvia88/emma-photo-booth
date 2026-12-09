@@ -317,7 +317,8 @@ declare
   v_enabled boolean; v_turn int; v_grace int; v_last timestamptz; v_next uuid;
 begin
   perform pg_advisory_xact_lock(724001);
-  select queue_enabled, queue_turn_seconds, least(auto_reset_seconds, 20)
+  -- the next guest is called only after the tablet has shown the result for the full admin-set time
+  select queue_enabled, queue_turn_seconds, auto_reset_seconds + 3
     into v_enabled, v_turn, v_grace from public.booth_config where id = 1;
 
   -- a turn nobody pressed, or a shoot the booth never reported back (offline) → free the camera
