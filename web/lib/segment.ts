@@ -5,6 +5,7 @@
  * compositor as the green screen (lib/chroma.ts) uses instead of the colour key.
  *
  * The runtime and the model are loaded on first use from public CDNs (≈ 10 MB once, then cached by the browser).
+ * Call loadSegmenter() early (when the booth starts) so the first shot never waits for it.
  */
 const MP_VERSION = "1.3.0";
 const WASM_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}/wasm`;
@@ -21,13 +22,15 @@ export function loadSegmenter(): Promise<Segmenter> {
   loading ??= (async () => {
     const { FilesetResolver, ImageSegmenter } = await import("@mediapipe/tasks-vision");
     const fileset = await FilesetResolver.forVisionTasks(WASM_URL);
-    const make = (delegate: "GPU" | "CPU") => ImageSegmenter.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: MODEL_URL, delegate },
+    // CPU (WebAssembly) on purpose: the GPU delegate opens yet another WebGL context next to the two compositor
+    // contexts, and iPadOS then drops contexts (black frames) and stalls on the mask read-back. The small selfie
+    // model runs in ~15–30 ms per frame on the CPU, and we only run it ~8–10 times a second.
+    return ImageSegmenter.createFromOptions(fileset, {
+      baseOptions: { modelAssetPath: MODEL_URL, delegate: "CPU" },
       runningMode: "VIDEO",
       outputCategoryMask: false,
       outputConfidenceMasks: true,
     });
-    try { return await make("GPU"); } catch { return await make("CPU"); }
   })();
   loading.catch(() => { loading = null; }); // a failed load (offline) can be retried later
   return loading;

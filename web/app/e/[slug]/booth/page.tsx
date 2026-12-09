@@ -20,6 +20,19 @@ function pickFigure(cfg: BoothConfig, id: string | null | undefined): Figure | n
   return cfg.figures.find((f) => f.id === id) ?? cfg.figures[0] ?? null;
 }
 
+/** True when a frame came back (almost) entirely black, e.g. after the iPad dropped a GPU context mid-shot. */
+function looksBlack(img: Img): boolean {
+  const c = document.createElement("canvas");
+  c.width = 8; c.height = 8;
+  const ctx = c.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return false;
+  ctx.drawImage(img.el, 0, 0, 8, 8);
+  const d = ctx.getImageData(0, 0, 8, 8).data;
+  let max = 0;
+  for (let i = 0; i < d.length; i += 4) max = Math.max(max, d[i], d[i + 1], d[i + 2]);
+  return max < 10;
+}
+
 /** Width ÷ height of a design's photo slot (the captured frame is centre-cropped to it). */
 function slotAspect(cfg: BoothConfig): number {
   const s = computeGeometry(cfg).slots[0];
@@ -329,7 +342,11 @@ export default function BoothPage() {
         try { mask = keyed.seg ? segmentFrame(keyed.seg, v, null) : null; } catch (e) { console.warn("segment failed", e); }
         keyed.keyer.setMask(mask ?? FULL_MASK);
       } else keyed.keyer.setMask(null);
-      if (keyed.keyer.render(v, w, h)) return keyed.keyer.snapshot();
+      if (keyed.keyer.render(v, w, h)) {
+        const shot = keyed.keyer.snapshot();
+        if (!looksBlack(shot)) return shot;
+        console.warn("chroma: compositor returned a black frame, capturing the raw frame"); // never a black photo
+      }
       console.warn("chroma: GPU context lost, capturing the raw frame"); // never lose the shot
     }
     const c = document.createElement("canvas");
@@ -428,7 +445,7 @@ export default function BoothPage() {
             k.setParams({ keyColor: live.chroma_key_color, similarity: live.chroma_similarity, smoothness: live.chroma_smoothness, spill: live.chroma_spill, realism: live.realism });
             const ai = live.chroma_mode === "ai";
             // the AI model is normally warm already (the live preview loaded it); never wait more than a few seconds
-            const seg = ai ? await Promise.race([loadSegmenter(), sleep(6000).then(() => null)]).catch(() => null) : null;
+            const seg = ai ? await Promise.race([loadSegmenter(), sleep(2500).then(() => null)]).catch(() => null) : null;
             keyed = { keyer: k, seg, ai };
             setRunBackdrop(bd.id);
           } catch (e) { console.warn("chroma unavailable", e); }
@@ -702,7 +719,7 @@ export default function BoothPage() {
     type RVFC = HTMLVideoElement & { requestVideoFrameCallback?: (cb: () => void) => number; cancelVideoFrameCallback?: (h: number) => void };
     const video = videoRef.current as RVFC | null;
     const hasRvfc = typeof video?.requestVideoFrameCallback === "function";
-    let fresh = true, vfc = 0, last = 0;
+    let fresh = true, vfc = 0, last = 0, lastSeg = 0, segEvery = 120;
     const onFrame = () => { fresh = true; if (alive && video) vfc = video.requestVideoFrameCallback!(onFrame); };
     if (hasRvfc && video) vfc = video.requestVideoFrameCallback!(onFrame);
 
@@ -715,8 +732,13 @@ export default function BoothPage() {
       if (hasRvfc && !fresh && now - last < 120) return;
       fresh = false; last = now;
       const scale = Math.min(1, 1280 / v.videoWidth); // preview at ≤1280px wide keeps the iPad cool
-      if (ai && seg) {
+      // person detection ~8–10×/s (adaptive to how long it takes on this iPad); frames in between reuse the mask
+      if (ai && seg && now - lastSeg >= segEvery) {
+        const t0 = performance.now();
         try { prevMask = segmentFrame(seg, v, prevMask) ?? prevMask; } catch { /* keep the last mask */ }
+        const took = performance.now() - t0;
+        segEvery = Math.min(400, Math.max(100, took * 4));
+        lastSeg = now;
         k.setMask(prevMask ?? FULL_MASK);
       }
       k.render(v, v.videoWidth, v.videoHeight, Math.round(v.videoWidth * scale), Math.round(v.videoHeight * scale));
@@ -724,6 +746,13 @@ export default function BoothPage() {
     raf = requestAnimationFrame(loop);
     return () => { alive = false; cancelAnimationFrame(raf); if (vfc) video?.cancelVideoFrameCallback?.(vfc); };
   }, [previewOn, previewBackdropId, config?.chroma_mode, config?.chroma_key_color, config?.chroma_similarity, config?.chroma_smoothness, config?.chroma_spill, config?.realism, config?.logo_text, config?.backdrops]);
+
+  // AI background: start loading the person detector as soon as the booth runs, so the first shot never waits
+  const aiBg = !!config?.chroma_enabled && config?.chroma_mode === "ai";
+  useEffect(() => {
+    if (!aiBg || phase === "setup") return;
+    loadSegmenter().catch((e) => console.warn("AI background unavailable", e));
+  }, [aiBg, phase]);
 
   // ---------- the figure shown next to the guests in the live view ----------
   const shownFigure = !config ? null
