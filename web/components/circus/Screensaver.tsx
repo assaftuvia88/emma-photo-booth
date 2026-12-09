@@ -113,7 +113,7 @@ function Slideshow(props: Omit<Props, "style">) {
     let alive = true;
     const load = async () => {
       const { data } = await supabase().from("photo_sessions").select("final_image_url,blessing_image_url")
-        .eq("event_id", eventId).not("final_image_url", "is", null).order("created_at", { ascending: false }).limit(30);
+        .eq("event_id", eventId).eq("hidden", false).not("final_image_url", "is", null).order("created_at", { ascending: false }).limit(30);
       if (!alive || !data) return;
       setUrls((data as Pick<PhotoSession, "final_image_url" | "blessing_image_url">[]).map(displayImage).filter((u): u is string => !!u));
     };

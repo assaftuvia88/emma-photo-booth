@@ -133,6 +133,8 @@ export interface PhotoSession {
   guest_style?: GuestStyle | null;
   /** Album page design the guest picked (index into the album recipes); null = automatic. */
   album_style?: number | null;
+  /** the guest hid this photo from the album (it stays on their own page) */
+  hidden?: boolean;
   created_at: string;
 }
 
@@ -152,7 +154,7 @@ export const SCREENSAVER_OPTIONS: { value: ScreensaverStyle; label: string; hint
 ];
 
 export const SESSION_COLUMNS =
-  "id,event_id,final_image_url,gif_url,raw_photo_urls,guest_message,layout_mode,template,blessing_image_url,guest_style,album_style,created_at";
+  "id,event_id,final_image_url,gif_url,raw_photo_urls,guest_message,layout_mode,template,blessing_image_url,guest_style,album_style,hidden,created_at";
 
 /** The image to show for a session: the blessing-stamped polaroid if there is one. */
 export const displayImage = (s: Pick<PhotoSession, "blessing_image_url" | "final_image_url">) =>

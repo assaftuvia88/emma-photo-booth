@@ -23,7 +23,7 @@ export default function AlbumPage() {
     let alive = true;
     const sb = supabase();
     const load = async () => {
-      const { data, error } = await sb.from("photo_sessions").select(SESSION_COLUMNS).eq("event_id", eventId).order("created_at", { ascending: false }).limit(1000);
+      const { data, error } = await sb.from("photo_sessions").select(SESSION_COLUMNS).eq("event_id", eventId).eq("hidden", false).order("created_at", { ascending: false }).limit(1000);
       if (!alive) return;
       // a failed catch-up (e.g. still offline) keeps what is already shown
       if (error) { setItems((xs) => xs ?? []); return; }
@@ -41,7 +41,7 @@ export default function AlbumPage() {
         const row = p.new as PhotoSession;
         setItems((xs) => {
           if (!xs) return xs;
-          if (!row.final_image_url) return xs.filter((x) => x.id !== row.id);
+          if (!row.final_image_url || row.hidden) return xs.filter((x) => x.id !== row.id);
           return xs.some((x) => x.id === row.id) ? xs.map((x) => (x.id === row.id ? row : x)) : [row, ...xs];
         });
       })

@@ -1412,3 +1412,18 @@ create policy "booth inserts sessions" on public.photo_sessions
     and (template is null or (jsonb_typeof(template) = 'object' and pg_column_size(template) < 16384))
     and exists (select 1 from public.booth_config c where c.id = event_id and not c.archived)
   );
+
+-- ---------------------------------------------------------------------
+-- 22. Guests control their own photo: hide it from the album, or delete it.
+--     The photo's link (sessions id, 8 random chars) is the key, like the blessing edit.
+--     Deleting removes the album row; the files stay unlisted in Storage (admin ZIP / cleanup can remove them).
+-- ---------------------------------------------------------------------
+alter table public.photo_sessions add column if not exists hidden boolean not null default false;
+grant update (hidden) on public.photo_sessions to anon, authenticated;
+
+create or replace function public.guest_photo_delete(p_id text) returns boolean
+language sql security definer set search_path = '' as $$
+  with d as (delete from public.photo_sessions where id = p_id and p_id ~ '^[A-Za-z0-9_-]{8}$' returning 1)
+  select exists (select 1 from d)
+$$;
+grant execute on function public.guest_photo_delete(text) to anon, authenticated;

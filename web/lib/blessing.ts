@@ -73,3 +73,16 @@ export async function saveAlbumStyle(id: string, style: number | null) {
   const { error } = await supabase().from("photo_sessions").update({ album_style: style }).eq("id", id);
   if (error) throw error;
 }
+
+/** The guest hides their photo from the album (or brings it back). Their own page keeps showing it. */
+export async function setPhotoHidden(id: string, hidden: boolean) {
+  const { error } = await supabase().from("photo_sessions").update({ hidden }).eq("id", id);
+  if (error) throw error;
+}
+
+/** The guest deletes their photo: it disappears from the album, the tablet slideshow and their page. */
+export async function deletePhoto(id: string) {
+  const { data, error } = await supabase().rpc("guest_photo_delete", { p_id: id });
+  if (error) throw error;
+  return data === true;
+}

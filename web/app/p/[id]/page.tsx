@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { BookOpen, Check, Download, Loader2, Palette, PenLine, Share2 } from "lucide-react";
+import { BookOpen, Check, Download, Eye, EyeOff, Loader2, Palette, PenLine, Share2, Trash2 } from "lucide-react";
 import CompositionCanvas from "@/components/CompositionCanvas";
 import KeyboardHint from "@/components/circus/KeyboardHint";
 import { BLESSING_FRAMES, FRAME_OPTIONS, GuestStyle, displayImage, normalizeConfig, PHOTO_SHAPES, PhotoSession, resolveLayout, SESSION_COLUMNS } from "@/lib/config";
@@ -13,7 +13,7 @@ import { useBoothConfig, useThemeVars } from "@/lib/hooks";
 import { supabase } from "@/lib/supabase";
 import { saveToGallery, shareImage } from "@/lib/download";
 import { Img } from "@/lib/compose";
-import { cleanGuestStyle, loadSessionImages, MAX_BLESSING, saveAlbumStyle, saveBlessingText, sessionTemplate, stampPolaroidBlessing } from "@/lib/blessing";
+import { cleanGuestStyle, deletePhoto, loadSessionImages, MAX_BLESSING, saveAlbumStyle, setPhotoHidden, saveBlessingText, sessionTemplate, stampPolaroidBlessing } from "@/lib/blessing";
 
 type View = "final" | "gif" | "raw";
 
@@ -25,6 +25,9 @@ export default function GuestPage() {
   useThemeVars(config);
   const t = makeT(config);
   const [missing, setMissing] = useState(false);
+  // the guest deleted the photo: remember where to shoot again (the row, and so its event, is gone)
+  const [deleted, setDeleted] = useState<string | null>(null);
+  const [confirmDel, setConfirmDel] = useState(false);
   const [view, setView] = useState<View>("final");
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -94,6 +97,14 @@ export default function GuestPage() {
   // the template with the guest's not-yet-saved choices, for the live preview
   const styled = useMemo(() => (template && styling ? normalizeConfig({ ...template, ...draft }) : null), [template, styling, draft]);
 
+  if (deleted) return (
+    <main className="event-theme event-glow flex min-h-dvh flex-col items-center justify-center gap-5 p-6 text-center">
+      <span className="text-6xl">🗑️</span>
+      <p className="text-2xl font-black" style={{ color: "var(--ink)" }}>התמונה נמחקה</p>
+      <p style={{ color: "var(--ink)", opacity: .75 }}>היא כבר לא מופיעה באלבום</p>
+      <Link href={deleted} className="btn btn-accent min-h-14 px-8 text-lg">📸 להצטלם שוב</Link>
+    </main>
+  );
   if (missing) return (
     <main className="event-theme event-glow flex min-h-dvh flex-col items-center justify-center gap-5 p-6 text-center">
       <span className="text-6xl">🤔</span>
@@ -314,6 +325,37 @@ export default function GuestPage() {
             </div>
           </section>
         ))}
+
+        {/* ---- privacy: hide from the album, or delete ---- */}
+        {!editing && !styling && (
+          <section className="on-banner space-y-2 rounded-3xl p-4" style={{ background: "color-mix(in srgb, var(--banner) 85%, transparent)", boxShadow: "inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent)" }}>
+            <p className="text-center font-black" style={{ color: "var(--ink)" }}>🔒 מי רואה את התמונה?</p>
+            <p className="text-center text-sm" style={{ color: "var(--ink)", opacity: .75 }}>
+              {s.hidden ? "התמונה מוסתרת: רק מי שיש לו את הקישור הזה רואה אותה." : "התמונה מופיעה באלבום של כל האורחים."}
+            </p>
+            <button onClick={() => run("hide", async () => { await setPhotoHidden(s.id, !s.hidden); setS({ ...s, hidden: !s.hidden }); })}
+              disabled={busy === "hide"} className="btn btn-ghost min-h-12 w-full">
+              {busy === "hide" ? <Loader2 className="size-5 animate-spin" /> : s.hidden ? <Eye className="size-5" /> : <EyeOff className="size-5" />}
+              {s.hidden ? "להחזיר לאלבום" : "להסתיר מהאלבום"}
+            </button>
+            {confirmDel ? (
+              <div className="animate-pop space-y-2 rounded-2xl bg-rose-50 p-3 text-center">
+                <p className="font-bold text-rose-700">למחוק את התמונה? אי אפשר לבטל את זה.</p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button onClick={() => run("del", async () => { const back = eventPath(config.slug, "/queue"); await deletePhoto(s.id); setDeleted(back); })}
+                    disabled={busy === "del"} className="btn min-h-12 bg-rose-600 text-white">
+                    {busy === "del" ? <Loader2 className="size-5 animate-spin" /> : <Trash2 className="size-5" />} כן, למחוק
+                  </button>
+                  <button onClick={() => setConfirmDel(false)} className="btn btn-ghost min-h-12">ביטול</button>
+                </div>
+              </div>
+            ) : (
+              <button onClick={() => setConfirmDel(true)} className="flex min-h-11 w-full items-center justify-center gap-1.5 text-sm font-semibold text-rose-700 underline-offset-4 hover:underline">
+                <Trash2 className="size-4" /> מחיקת התמונה
+              </button>
+            )}
+          </section>
+        )}
 
         <Link href={eventPath(config.slug, "/album")} className="btn btn-ghost min-h-14 text-lg">
           <BookOpen className="size-5" /> {t("p_album")}

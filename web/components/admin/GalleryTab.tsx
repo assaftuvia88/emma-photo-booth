@@ -130,7 +130,7 @@ export default function GalleryTab({ pin, eventId, slug }: { pin: string; eventI
               </div>
               <div className="space-y-2 p-3">
                 <div className="flex items-center justify-between text-xs text-slate-400">
-                  <span><span dir="ltr" className="font-mono">{s.id}</span>{s.layout_mode && <span className="mr-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-slate-500">{layoutLabel(s.layout_mode)}</span>}</span>
+                  <span><span dir="ltr" className="font-mono">{s.id}</span>{s.layout_mode && <span className="mr-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-slate-500">{layoutLabel(s.layout_mode)}</span>}{s.hidden && <span className="mr-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-amber-700">מוסתרת מהאלבום</span>}</span>
                   <span>{new Date(s.created_at).toLocaleTimeString("he-IL", { hour: "2-digit", minute: "2-digit" })}</span>
                 </div>
                 {s.guest_message && <p className="line-clamp-2 text-sm text-slate-600">💌 {s.guest_message}</p>}

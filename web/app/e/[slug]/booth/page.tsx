@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
-import { AlertTriangle, ArrowLeft, Camera, Check, GalleryVertical, Hand, Image as ImageIcon, LayoutGrid, Loader2, LucideIcon, Maximize, QrCode, RefreshCw, Send, Smile, SquareUser } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Camera, Check, GalleryVertical, Hand, Image as ImageIcon, LayoutGrid, Loader2, LucideIcon, Maximize, QrCode, RefreshCw, Send, Smile, SquareUser, Trash2 } from "lucide-react";
 import { BoothConfig, isLayout, LayoutMode, layoutLabel, newSessionId, pickPrompts, pickTemplate, resolveLayout, shotCount, siteUrl } from "@/lib/config";
 import Screensaver from "@/components/circus/Screensaver";
 import { makeT, T } from "@/lib/texts";
@@ -11,7 +11,7 @@ import { eventPath } from "@/lib/eventPaths";
 import { ChromaKeyer } from "@/lib/chroma";
 import { backdropImage, findBackdrop } from "@/lib/backdrops";
 import CompositionCanvas from "@/components/CompositionCanvas";
-import { MAX_BLESSING, saveBlessingText, stampPolaroidBlessing } from "@/lib/blessing";
+import { MAX_BLESSING, saveBlessingText, stampPolaroidBlessing, deletePhoto } from "@/lib/blessing";
 import { canvasToBlob, ensureFonts, Img, loadDecor, loadImage, renderFinal } from "@/lib/compose";
 import { makeGif } from "@/lib/gif";
 import { beep, shutter, unlockAudio } from "@/lib/beep";
@@ -1054,6 +1054,14 @@ function DoneScreen({ config, result, onReset, onRetryUpload, minimal = false }:
   const [err, setErr] = useState<string | null>(null);
   const ready = result.status === "ready";
   const polaroid = result.layout === "polaroid";
+  // not happy with the photo? delete it right here (two taps) and go back to the camera
+  const [confirmDel, setConfirmDel] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const removePhoto = async () => {
+    setDeleting(true);
+    try { await deletePhoto(result.id); onReset(); }
+    catch { setErr("לא הצלחנו למחוק, נסו שוב"); setDeleting(false); setConfirmDel(false); }
+  };
   const url = `${siteUrl()}/p/${result.id}`;
 
   // countdown only runs once the photo is safely uploaded
@@ -1126,6 +1134,20 @@ function DoneScreen({ config, result, onReset, onRetryUpload, minimal = false }:
         {ready && minimal && (
           <p className="-mt-2 text-[clamp(1.05rem,1.9vw,1.4rem)] font-semibold" style={{ color: "var(--ink)" }}>{t("b_scan_too")}</p>
         )}
+
+        {ready && (confirmDel ? (
+          <div className="animate-pop flex flex-wrap items-center justify-center gap-2 rounded-2xl px-4 py-3" style={{ background: "color-mix(in srgb, var(--banner) 85%, transparent)" }}>
+            <span className="font-bold" style={{ color: "var(--ink)" }}>למחוק את התמונה? היא לא תופיע באלבום</span>
+            <button type="button" onClick={removePhoto} disabled={deleting} className="btn min-h-12 bg-rose-600 px-5 text-white">
+              {deleting ? <Loader2 className="size-5 animate-spin" /> : <Trash2 className="size-5" />} כן, למחוק
+            </button>
+            <button type="button" onClick={() => setConfirmDel(false)} className="btn btn-ghost min-h-12 px-5">ביטול</button>
+          </div>
+        ) : (
+          <button type="button" onClick={() => { setConfirmDel(true); bump(); }} className="flex min-h-11 items-center gap-1.5 rounded-full px-4 text-sm font-semibold underline-offset-4 hover:underline" style={{ color: "var(--ink)", opacity: .75 }}>
+            <Trash2 className="size-4" /> לא מרוצים? מחיקת התמונה
+          </button>
+        ))}
 
         {minimal ? null : sent ? (
           <p className="animate-pop flex items-center gap-2 rounded-2xl px-5 py-3.5 text-lg font-bold" style={{ background: "var(--accent-soft)", color: "var(--ink)" }}>
