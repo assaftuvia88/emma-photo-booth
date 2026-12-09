@@ -38,4 +38,8 @@ export interface BoothStatus {
   count?: number | null;
   /** this shot's instruction — shown big on the guest's phone */
   prompt?: string | null;
+  /** queue turn being shot (phones only follow the booth that is shooting *their* turn) */
+  entry?: string | null;
+  /** random id of this booth page (two open booths must never both shoot one turn) */
+  booth?: string;
 }

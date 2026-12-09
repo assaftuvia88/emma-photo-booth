@@ -17,7 +17,7 @@ export default function GalleryTab({ pin }: { pin: string }) {
     const r = await fetch("/api/admin/sessions", {
       method, headers: { "content-type": "application/json" }, body: JSON.stringify({ pin, ...body }),
     });
-    const d = await r.json();
+    const d = await r.json().catch(() => ({ error: r.status === 413 ? "הקובץ גדול מדי" : `שגיאת שרת (${r.status}), נסו שוב` }));
     if (!r.ok) throw new Error(d.error);
     return d;
   }, [pin]);

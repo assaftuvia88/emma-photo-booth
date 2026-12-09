@@ -98,12 +98,42 @@ export async function leaveQueue(token: string) {
   saveToken(null);
 }
 
-/** The guest presses the shutter on their phone. */
-export async function claimTurn(token: string, layout?: LayoutMode): Promise<{ entry_id: string; layout: LayoutMode }> {
-  const { data, error } = await supabase().rpc("queue_claim", { p_token: token, p_layout: layout ?? null });
+/** The pictures of the "be at the booth" check (index = turn_code). */
+export const TURN_PICS = ["🦁", "🐘", "🎈", "🤡", "🎪", "🍿", "⭐", "🐵"] as const;
+
+/** Wrong picture chosen on the phone; `reshuffled` = the tablet now shows a new picture. */
+export class WrongPicture extends Error {
+  constructor(public reshuffled: boolean) { super("wrong_code"); }
+}
+
+/** The guest presses the shutter on their phone (with the picture they saw on the tablet, if required). */
+export async function claimTurn(token: string, layout?: LayoutMode, choice?: number | null): Promise<{ entry_id: string; layout: LayoutMode }> {
+  const { data, error } = await supabase().rpc("queue_claim", { p_token: token, p_layout: layout ?? null, p_choice: choice ?? null });
   if (error || !data) throw new Error(hebrew(error));
+  const w = data as { error?: string; reshuffled?: boolean };
+  if (w.error === "wrong_code") throw new WrongPicture(!!w.reshuffled);
   const d = data as { entry_id: string; layout: string };
   return { entry_id: d.entry_id, layout: isLayout(d.layout) ? d.layout : "collage_2x2" };
+}
+
+/** Phone: the 4 pictures to choose from on our turn (null = no check needed). */
+export async function fetchTurnChoices(token: string): Promise<number[] | null> {
+  const { data, error } = await supabase().rpc("queue_turn_choices", { p_token: token });
+  if (error || !Array.isArray(data) || !data.length) return null;
+  return (data as number[]).filter((n) => Number.isInteger(n) && n >= 0 && n < TURN_PICS.length);
+}
+
+/** Tablet: the picture to show for the active turn (null = no check). */
+export async function fetchTurnCode(entryId: string): Promise<number | null> {
+  const { data, error } = await supabase().rpc("queue_turn_code", { p_entry: entryId });
+  return error || typeof data !== "number" ? null : data;
+}
+
+/** Booth: take this turn exclusively (false = another open booth already took it). */
+export async function lockTurn(entryId: string, boothId: string): Promise<boolean> {
+  const { data, error } = await supabase().rpc("queue_lock_booth", { p_entry: entryId, p_booth: boothId });
+  if (error) return error.code === "PGRST202" || error.code === "42883"; // older database: no lock, behave as before
+  return data === true;
 }
 
 /** Booth: link the saved session to the queue turn, so the guest's phone opens it. */

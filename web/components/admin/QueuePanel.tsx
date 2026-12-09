@@ -33,7 +33,7 @@ export default function QueuePanel({ pin }: { pin: string }) {
     setBusy(action); setErr(null);
     try {
       const r = await fetch("/api/admin/queue", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pin, action }) });
-      const d = await r.json();
+      const d = await r.json().catch(() => ({ error: r.status === 413 ? "הקובץ גדול מדי" : `שגיאת שרת (${r.status}), נסו שוב` }));
       if (!r.ok) throw new Error(d.error);
     } catch (e) { setErr((e as Error).message); } finally { setBusy(null); }
   };

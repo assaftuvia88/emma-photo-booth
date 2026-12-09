@@ -1,4 +1,5 @@
 "use client";
+import { prepareImage } from "@/lib/imagePrep";
 import { useRef, useState } from "react";
 import { Check, ImagePlus, Loader2, RotateCcw, Save, Trash2 } from "lucide-react";
 import { BackCover, FrontCover } from "@/components/album/Covers";
@@ -40,7 +41,7 @@ export default function CoverTab({ pin, saved }: { pin: string; saved: BoothConf
         method: "POST", headers: { "content-type": "application/json" },
         body: JSON.stringify({ pin, config: { album_cover: cover } }),
       });
-      const d = await r.json();
+      const d = await r.json().catch(() => ({ error: r.status === 413 ? "הקובץ גדול מדי" : `שגיאת שרת (${r.status}), נסו שוב` }));
       if (!r.ok) throw new Error(d.error);
       const fresh = normalizeConfig(d.config).album_cover;
       setBase(fresh); setCover(fresh);
@@ -54,9 +55,9 @@ export default function CoverTab({ pin, saved }: { pin: string; saved: BoothConf
     setUploading(true);
     try {
       const fd = new FormData();
-      fd.append("pin", pin); fd.append("file", f); fd.append("kind", "cover");
+      fd.append("pin", pin); fd.append("file", await prepareImage(f, { maxSide: 2000, png: false })); fd.append("kind", "cover");
       const r = await fetch("/api/admin/upload", { method: "POST", body: fd });
-      const d = await r.json();
+      const d = await r.json().catch(() => ({ error: r.status === 413 ? "הקובץ גדול מדי" : `שגיאת שרת (${r.status}), נסו שוב` }));
       if (!r.ok) throw new Error(d.error);
       setCover((c) => ({ ...c, image_url: d.url, style: c.style === "minimal" ? "classic" : c.style }));
     } catch (e) {
@@ -104,7 +105,7 @@ export default function CoverTab({ pin, saved }: { pin: string; saved: BoothConf
         </Section>
 
         <Section title="🖼️ תמונת כריכה">
-          <input ref={fileRef} type="file" accept="image/jpeg,image/png" className="hidden" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+          <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
           <div className="flex items-center gap-3">
             <button type="button" onClick={() => fileRef.current?.click()} disabled={uploading} className="btn bg-violet-50 text-violet-700">
               {uploading ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />} {cover.image_url ? "החלפת תמונה" : "העלאת תמונה"}

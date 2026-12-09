@@ -12,7 +12,7 @@ import { backdropThumb, findBackdrop } from "@/lib/backdrops";
 import { BoothStatus, EV_QUEUE_POKE, EV_STATUS, queuePokePayload, REMOTE_CHANNEL } from "@/lib/remote";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import {
-  claimTurn, fetchQueueStatus, joinQueue, leaveQueue, QUEUE_COLUMNS, QueueRow, QueueState, saveToken, updateQueue, useQueueToken,
+  claimTurn, fetchQueueStatus, fetchTurnChoices, TURN_PICS, WrongPicture, joinQueue, leaveQueue, QUEUE_COLUMNS, QueueRow, QueueState, saveToken, updateQueue, useQueueToken,
 } from "@/lib/queue";
 import CircusLogo from "@/components/circus/CircusLogo";
 import { makeT } from "@/lib/texts";
@@ -108,6 +108,8 @@ export default function QueuePage() {
   const [msg, setMsg] = useState<string | null>(null);   // blessing draft (null = untouched → show the saved one)
   const [msgSaved, setMsgSaved] = useState(false);
   const [showBless, setShowBless] = useState(false);
+  const [choices, setChoices] = useState<number[] | null>(null); // "be at the booth" pictures for our turn
+  const [wrong, setWrong] = useState(0);
   const lastStatus = useRef<string | null>(null);
 
   // our place in line: poll + refresh instantly on any queue change over Realtime
@@ -162,10 +164,16 @@ export default function QueuePage() {
 
   // live shoot progress from the booth: instruction, countdown, "2 of 4" (+ used to poke the booth on "צלמו!")
   const remoteRef = useRef<RealtimeChannel | null>(null);
+  const myEntryRef = useRef<string | null>(null);
+  useEffect(() => { myEntryRef.current = state?.entry_id ?? null; }, [state?.entry_id]);
   useEffect(() => {
     const sb = supabase();
     const ch = sb.channel(REMOTE_CHANNEL, { config: { broadcast: { self: false } } })
-      .on("broadcast", { event: EV_STATUS }, ({ payload }) => setBooth(payload as BoothStatus))
+      // follow only the booth shooting *our* turn (other open booths / idle heartbeats are ignored)
+      .on("broadcast", { event: EV_STATUS }, ({ payload }) => {
+        const p = payload as BoothStatus;
+        if (p.entry && p.entry === myEntryRef.current) setBooth(p);
+      })
       .subscribe();
     remoteRef.current = ch;
     return () => { remoteRef.current = null; sb.removeChannel(ch); };
@@ -204,6 +212,14 @@ export default function QueuePage() {
     const t = setInterval(() => { if (++n >= 3) clearInterval(t); turnAlert(); }, 6000);
     return () => clearInterval(t);
   }, [status]);
+
+  // our turn: get the pictures to choose from (only if the "be at the booth" check is on)
+  useEffect(() => {
+    if (!token || status !== "active") return;
+    let alive = true;
+    fetchTurnChoices(token).then((c) => { if (alive) setChoices(c); });
+    return () => { alive = false; };
+  }, [token, status, wrong]);
 
   // done → open the photo right here
   useEffect(() => {
@@ -267,7 +283,7 @@ export default function QueuePage() {
       setMsgSaved(true); setMsg(null);
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
-  const shoot = async () => {
+  const shoot = async (choice?: number) => {
     if (!token) return;
     unlockAudio();
     navigator.vibrate?.(80);
@@ -275,13 +291,19 @@ export default function QueuePage() {
     try {
       // a blessing typed but not saved yet still goes onto the photo
       if (msg !== null) { await updateQueue(token, { message: msg }).catch(() => {}); setMsg(null); }
-      await claimTurn(token);
+      await claimTurn(token, undefined, choice ?? null);
       // tell the booth right away (it re-checks the database before starting)
       if (state?.entry_id) {
         remoteRef.current?.send({ type: "broadcast", event: EV_QUEUE_POKE, payload: queuePokePayload(state.entry_id) }).catch(() => {});
       }
       setState((s) => (s ? { ...s, status: "shooting" } : s));
-    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+    } catch (e) {
+      if (e instanceof WrongPicture) {
+        navigator.vibrate?.([60, 60, 60]);
+        setErr(t("q_pick_wrong"));
+        if (e.reshuffled) setWrong((n) => n + 1); // the tablet shows a new picture → new options
+      } else setErr((e as Error).message);
+    } finally { setBusy(false); }
   };
 
   const blessingValue = msg ?? state?.pending_message ?? "";
@@ -429,10 +451,27 @@ export default function QueuePage() {
               <p className="text-[2.4rem] font-black leading-tight">{t("q_turn_title")}</p>
               <p className="text-lg" style={{ color: "var(--ink)" }}>{t("q_turn_sub")}</p>
             </div>
+            {choices ? (
+              <div className="w-full space-y-3">
+                <p className="text-xl font-black">{t("q_pick_title")}</p>
+                <div className="grid grid-cols-2 gap-4 px-2">
+                  {choices.map((c) => (
+                    <button key={`${wrong}-${c}`} onClick={() => shoot(c)} disabled={busy} aria-label={TURN_PICS[c]}
+                      className="animate-breathe flex aspect-square items-center justify-center rounded-full text-[min(20vw,5.5rem)] leading-none transition active:scale-90 disabled:opacity-60"
+                      style={{
+                        background: "radial-gradient(circle at 35% 30%, #fff, color-mix(in srgb, var(--accent) 25%, #fff) 70%)",
+                        boxShadow: "0 0 0 6px var(--accent), 0 18px 34px -14px rgb(0 0 0 / .5)",
+                      }}>
+                      {busy ? <Loader2 className="size-12 animate-spin" style={{ color: "var(--accent-deep)" }} /> : TURN_PICS[c]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
             <div className="relative my-2">
               <span aria-hidden className="animate-ring absolute inset-0 rounded-full" style={{ boxShadow: "0 0 0 8px var(--accent)" }} />
               <span aria-hidden className="animate-ring absolute inset-0 rounded-full [animation-delay:1.3s]" style={{ boxShadow: "0 0 0 8px var(--accent)" }} />
-              <button onClick={shoot} disabled={busy} aria-label={t("q_shutter")}
+              <button onClick={() => shoot()} disabled={busy} aria-label={t("q_shutter")}
                 className="animate-breathe relative flex size-[min(78vw,19rem)] flex-col items-center justify-center gap-2 rounded-full text-white transition active:scale-95 disabled:opacity-70"
                 style={{
                   background: "radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--accent) 70%, #fff), var(--accent) 45%, var(--accent-deep))",
@@ -443,6 +482,7 @@ export default function QueuePage() {
                 <span className="text-[2.8rem] font-black leading-none">{t("q_shutter")}</span>
               </button>
             </div>
+            )}
             <p className="text-sm font-semibold" style={{ color: "var(--ink)" }}>
               {myLayout ? layoutLabel(myLayout) : ""}{myBackdrop ? ` · ${myBackdrop.name}` : ""}
             </p>

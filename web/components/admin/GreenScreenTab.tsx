@@ -1,4 +1,5 @@
 "use client";
+import { prepareImage } from "@/lib/imagePrep";
 import { useEffect, useRef, useState } from "react";
 import { Check, ImagePlus, Loader2, RotateCcw, Save, Trash2 } from "lucide-react";
 import { Backdrop, BoothConfig, DEFAULT_BACKDROPS, normalizeConfig } from "@/lib/config";
@@ -82,7 +83,7 @@ export default function GreenScreenTab({ pin, saved }: { pin: string; saved: Boo
       const r = await fetch("/api/admin/config", {
         method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ pin, config: gs }),
       });
-      const d = await r.json();
+      const d = await r.json().catch(() => ({ error: r.status === 413 ? "הקובץ גדול מדי" : `שגיאת שרת (${r.status}), נסו שוב` }));
       if (!r.ok) throw new Error(d.error);
       const fresh = pick(normalizeConfig(d.config));
       setBase(fresh); setGs(fresh);
@@ -96,9 +97,9 @@ export default function GreenScreenTab({ pin, saved }: { pin: string; saved: Boo
     setUploading(true);
     try {
       const fd = new FormData();
-      fd.append("pin", pin); fd.append("file", f); fd.append("kind", "backdrop");
+      fd.append("pin", pin); fd.append("file", await prepareImage(f, { maxSide: 1920, png: false })); fd.append("kind", "backdrop");
       const r = await fetch("/api/admin/upload", { method: "POST", body: fd });
-      const d = await r.json();
+      const d = await r.json().catch(() => ({ error: r.status === 413 ? "הקובץ גדול מדי" : `שגיאת שרת (${r.status}), נסו שוב` }));
       if (!r.ok) throw new Error(d.error);
       const id = `up-${Date.now().toString(36)}`;
       setBackdrops((list) => [...list, { id, name: f.name.replace(/\.[^.]+$/, "").slice(0, 40) || "רקע חדש", src: d.url }]);
@@ -171,7 +172,7 @@ export default function GreenScreenTab({ pin, saved }: { pin: string; saved: Boo
               </div>
             </Field>
           )}
-          <input ref={fileRef} type="file" accept="image/jpeg,image/png" className="hidden" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+          <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
           <button type="button" onClick={() => fileRef.current?.click()} disabled={uploading || gs.backdrops.length >= 24} className="btn w-full bg-violet-50 text-violet-700">
             {uploading ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />} העלאת רקע משלכם (JPG/PNG, לרוחב 16:9)
           </button>

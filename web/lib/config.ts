@@ -27,6 +27,8 @@ export interface BoothConfig {
   logo_text: string;
   /** uploaded logo image (booth-media/logos/); replaces the text logo when set */
   logo_image_url: string | null;
+  /** guests must pick, on their phone, the picture shown on the tablet before shooting */
+  proximity_check: boolean;
   /** tablet idle screen look, and the line under the logo on it */
   screensaver_style: ScreensaverStyle;
   screensaver_tagline: string;
@@ -185,6 +187,7 @@ export const DEFAULT_CONFIG: BoothConfig = {
   celebrant_name: "אמה",
   logo_text: "Emma's Circus",
   logo_image_url: null,
+  proximity_check: true,
   screensaver_style: "circus",
   screensaver_tagline: "✦ ברוכים הבאים לקרקס ✦",
   texts: {},

@@ -16,7 +16,7 @@ import { beep, shutter, unlockAudio } from "@/lib/beep";
 import { useBoothConfig, useThemeVars } from "@/lib/hooks";
 import { BUCKET, supabase } from "@/lib/supabase";
 import { BoothPhase, BoothStatus, EV_QUEUE_POKE, EV_STATUS, EV_TRIGGER, REMOTE_CHANNEL } from "@/lib/remote";
-import { fetchShootingMessage, finishTurn, QUEUE_COLUMNS, QueueRow, tickQueue } from "@/lib/queue";
+import { fetchShootingMessage, fetchTurnCode, finishTurn, lockTurn, TURN_PICS, QUEUE_COLUMNS, QueueRow, tickQueue } from "@/lib/queue";
 
 /** Keys sent by Bluetooth presentation clickers / page-turner remotes. */
 const TRIGGER_KEYS = new Set(["Enter", " ", "Spacebar", "ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown", "PageDown", "PageUp"]);
@@ -86,6 +86,8 @@ export default function BoothPage() {
   const [prompt, setPrompt] = useState<string | null>(null);   // this shot's instruction (tablet + guest's phone)
   const [stage, setStage] = useState<"instruction" | "countdown">("instruction"); // inside a shot
   const [runBackdrop, setRunBackdrop] = useState<string | null>(null); // backdrop of the session being shot
+  const [runEntry, setRunEntry] = useState<string | null>(null); // queue turn being shot
+  const boothId = useRef(Math.random().toString(36).slice(2, 12)).current;
   const previewRef = useRef<HTMLCanvasElement>(null);           // green-screen live preview
   const previewKeyer = useRef<ChromaKeyer | null>(null);
   const captureKeyer = useRef<ChromaKeyer | null>(null);
@@ -343,6 +345,7 @@ export default function BoothPage() {
       setResult((r) => { if (r) URL.revokeObjectURL(r.localUrl); return null; });
       setThumbs([]);
       setRunLayout(layout);
+      setRunEntry(queueEntryId);
       setPhase("shooting");
 
       for (let i = 0; i < n; i++) {
@@ -476,11 +479,15 @@ export default function BoothPage() {
   const t = makeT(config);
   const [queueActive, setQueueActive] = useState<QueueRow | null>(null);
   const [queueWaiting, setQueueWaiting] = useState(0);
+  const [turnCode, setTurnCode] = useState<number | null>(null); // picture the guest must pick on the phone
   const [clock, setClock] = useState(0);
   const handledRef = useRef(new Set<string>());
   const onQueueShoot = useEffectEvent(async (row: QueueRow) => {
     if (handledRef.current.has(row.id)) return;
     handledRef.current.add(row.id);
+    if (busyRef.current) { handledRef.current.delete(row.id); return; } // finish the current guest first
+    // only one open booth may shoot a turn (e.g. a Safari tab + the Home Screen app both open)
+    if (!(await lockTurn(row.id, boothId))) return;
     // the guest's blessing draft is private: readable only while their own turn is shooting
     const message = row.pending_message ?? await fetchShootingMessage(row.id);
     const started = await runSession(row.layout_mode ?? undefined, row.id, { backdropId: row.backdrop_id, message });
@@ -506,6 +513,11 @@ export default function BoothPage() {
           setQueueActive((prev) => (prev && current && JSON.stringify(prev) === JSON.stringify(current) ? prev : current));
           setQueueWaiting(rows.filter((r) => r.status === "waiting").length);
           if (current?.status === "shooting") onQueueShoot(current);
+          // "be at the booth" check: show the picture of the active turn (it can change after 3 misses)
+          if (current?.status === "active" && configRef.current?.proximity_check) {
+            const code = await fetchTurnCode(current.id);
+            if (alive) setTurnCode(code);
+          } else setTurnCode(null);
         } while (again && alive);
       } finally { loading = false; }
     };
@@ -595,7 +607,7 @@ export default function BoothPage() {
   const selected = layouts[Math.min(choice, Math.max(0, layouts.length - 1))];
   const status: BoothStatus = {
     phase, shot: shotIdx + 1, total: shotCount(runLayout ?? result?.layout ?? selected ?? "collage_2x2"), sessionId: result?.id ?? null,
-    count, prompt,
+    count, prompt, entry: runEntry, booth: boothId,
     layouts: layouts.map((l) => ({ value: l, label: layoutLabel(l) })), selected,
   };
   // the heartbeat always sends the latest status
@@ -605,7 +617,7 @@ export default function BoothPage() {
     send();
     const t = setInterval(send, 10_000);
     return () => clearInterval(t);
-  }, [phase, shotIdx, config, result?.id, choice, count, prompt]);
+  }, [phase, shotIdx, config, result?.id, choice, count, prompt, runEntry]);
 
   // ---------- render ----------
   if (error) return <div className="flex min-h-dvh items-center justify-center p-10 text-center text-rose-600">שגיאת חיבור: {error}</div>;
@@ -681,7 +693,7 @@ export default function BoothPage() {
           {camError && <CamError msg={camError} onRetry={() => { setCamError(null); startCamera(); }} />}
           {queueOn ? (
             // queue mode: the guest's phone is the button, so the tablet only shows whose turn it is / the join QR
-            queueActive ? <QueueCard t={t} active={queueActive} waiting={queueWaiting} secondsLeft={turnLeft} total={config.queue_turn_seconds} /> : null
+            queueActive ? <QueueCard t={t} pic={turnCode !== null ? TURN_PICS[turnCode] ?? null : null} active={queueActive} waiting={queueWaiting} secondsLeft={turnLeft} total={config.queue_turn_seconds} /> : null
           ) : layouts.length > 1 ? (
             <>
               <p className="glass animate-pop rounded-full px-8 py-2.5 text-[clamp(1.5rem,3.3vw,2.4rem)] font-black" style={{ color: "var(--ink)" }}>
@@ -845,7 +857,7 @@ function Sparkles() {
 }
 
 /** Queue mode, a guest holds the turn: their name, a big 60-second ring, and "press the button on your phone". */
-function QueueCard({ t, active, waiting, secondsLeft, total }: { t: T; active: QueueRow | null; waiting: number; secondsLeft: number | null; total: number }) {
+function QueueCard({ t, pic, active, waiting, secondsLeft, total }: { t: T; pic: string | null; active: QueueRow | null; waiting: number; secondsLeft: number | null; total: number }) {
   const who = active?.name?.trim() || "האורחים הבאים";
   const frac = secondsLeft !== null && total > 0 ? Math.max(0, Math.min(1, secondsLeft / total)) : 1;
   return (
@@ -867,8 +879,15 @@ function QueueCard({ t, active, waiting, secondsLeft, total }: { t: T; active: Q
           <div className="text-start">
             <p className="text-[clamp(1.05rem,2vw,1.4rem)] font-bold" style={{ color: "var(--ink)" }}>{t("b_on_stage")}</p>
             <p className="text-[clamp(2.2rem,5.4vw,4rem)] font-black leading-none" style={{ color: "var(--text)" }}>{who}</p>
-            <p className="mt-1.5 text-[clamp(1.3rem,2.7vw,2rem)] font-bold" style={{ color: "var(--ink)" }}>{t("b_press_phone")}</p>
+            {!pic && <p className="mt-1.5 text-[clamp(1.3rem,2.7vw,2rem)] font-bold" style={{ color: "var(--ink)" }}>{t("b_press_phone")}</p>}
           </div>
+          {/* "be at the booth": only people in front of the tablet see which picture to tap */}
+          {pic && (
+            <div className="flex flex-col items-center border-s-2 ps-[clamp(1rem,3vw,2rem)]" style={{ borderColor: "color-mix(in srgb, var(--accent) 35%, transparent)" }}>
+              <p className="text-[clamp(1.1rem,2.2vw,1.6rem)] font-black" style={{ color: "var(--ink)" }}>{t("b_pick")}</p>
+              <span key={pic} className="animate-bounce-in text-[clamp(4.5rem,13vh,8rem)] leading-none">{pic}</span>
+            </div>
+          )}
         </div>
       )}
       {waiting > 0 && (

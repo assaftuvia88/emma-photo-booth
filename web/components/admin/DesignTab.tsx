@@ -1,4 +1,5 @@
 "use client";
+import { prepareImage } from "@/lib/imagePrep";
 import { useMemo, useRef, useState } from "react";
 import { Check, ExternalLink, KeyRound, Loader2, Pencil, RotateCcw, Save, Upload } from "lucide-react";
 import CompositionCanvas from "@/components/CompositionCanvas";
@@ -83,7 +84,7 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
           config: { ...draft, album_cover: undefined, chroma_enabled: undefined, chroma_key_color: undefined, chroma_similarity: undefined, chroma_smoothness: undefined, chroma_spill: undefined, realism: undefined, backdrops: undefined, texts: undefined },
         }),
       });
-      const d = await r.json();
+      const d = await r.json().catch(() => ({ error: r.status === 413 ? "הקובץ גדול מדי" : `שגיאת שרת (${r.status}), נסו שוב` }));
       if (!r.ok) throw new Error(d.error);
       const fresh = normalizeConfig(d.config);
       setBase(fresh); setDraft(fresh);
@@ -101,9 +102,9 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
     setLogoUploading(true); setMsg(null);
     try {
       const fd = new FormData();
-      fd.append("pin", pin); fd.append("file", f); fd.append("kind", "logo");
+      fd.append("pin", pin); fd.append("file", await prepareImage(f, { maxSide: 1600, png: true })); fd.append("kind", "logo");
       const r = await fetch("/api/admin/upload", { method: "POST", body: fd });
-      const d = await r.json();
+      const d = await r.json().catch(() => ({ error: r.status === 413 ? "הקובץ גדול מדי" : `שגיאת שרת (${r.status}), נסו שוב` }));
       if (!r.ok) throw new Error(d.error);
       set("logo_image_url", d.url);
       setMsg({ ok: true, text: "הלוגו הועלה — לחצו שמירה כדי להחיל" });
@@ -116,9 +117,9 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
     setUploading(true); setMsg(null);
     try {
       const fd = new FormData();
-      fd.append("pin", pin); fd.append("file", f); fd.append("kind", "overlay");
+      fd.append("pin", pin); fd.append("file", await prepareImage(f, { maxSide: 2400, png: true })); fd.append("kind", "overlay");
       const r = await fetch("/api/admin/upload", { method: "POST", body: fd });
-      const d = await r.json();
+      const d = await r.json().catch(() => ({ error: r.status === 413 ? "הקובץ גדול מדי" : `שגיאת שרת (${r.status}), נסו שוב` }));
       if (!r.ok) throw new Error(d.error);
       set("custom_overlay_url", d.url);
       set("frame_style", "custom_png");
@@ -246,7 +247,7 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
                 העלו קובץ <b>PNG שקוף</b> במידות <b dir="ltr">{W}×{H}</b> (אפשר להכין בקנבה: מסגרת עם &quot;חור&quot; שקוף באמצע).
                 החלקים השקופים יחשפו את התמונות. ההעלאה בוחרת אוטומטית את המסגרת &quot;PNG מותאם&quot;.
               </p>
-              <input ref={fileRef} type="file" accept="image/png" className="hidden" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+              <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
               <button type="button" onClick={() => fileRef.current?.click()} disabled={uploading} className="btn bg-white text-violet-700 shadow-sm">
                 {uploading ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />} {view.custom_overlay_url ? "החלפת המסגרת" : "העלאת מסגרת PNG"}
               </button>
@@ -314,7 +315,7 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
           <div className="rounded-xl border-2 border-dashed border-violet-300 bg-violet-50/50 p-3 text-sm">
             <p className="mb-2 text-slate-600">או העלו <b>תמונת לוגו</b> (PNG שקוף עדיף). היא תחליף את הטקסט בשומר המסך, בטלפון ובשלט.</p>
             <div className="flex flex-wrap items-center gap-3">
-              <input ref={logoRef} type="file" accept="image/png,image/jpeg" className="hidden" onChange={(e) => e.target.files?.[0] && uploadLogo(e.target.files[0])} />
+              <input ref={logoRef} type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && uploadLogo(e.target.files[0])} />
               <button type="button" onClick={() => logoRef.current?.click()} disabled={logoUploading} className="btn bg-white text-violet-700 shadow-sm">
                 {logoUploading ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />} העלאת לוגו
               </button>
@@ -369,6 +370,8 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
             כשהתור ריק אפשר עדיין ללחוץ ישירות על האייפד.
           </p>
           <Toggle label="הפעלת תור דרך QR" checked={draft.queue_enabled} onChange={(v) => set("queue_enabled", v)} />
+          <Toggle label="חובת נוכחות: לבחור בטלפון את הציור שמופיע באייפד" checked={draft.proximity_check} onChange={(v) => set("proximity_check", v)} />
+          <p className="-mt-1 text-xs text-slate-500">כך אי אפשר להצטלם מרחוק: רק מי שעומד מול האייפד רואה איזה ציור ללחוץ.</p>
           {draft.queue_enabled && (
             <>
               <Slider label="זמן ללחוץ כשמגיע התור" value={draft.queue_turn_seconds} min={15} max={180} unit=" שנ׳" onChange={(v) => set("queue_turn_seconds", v)} />

@@ -130,6 +130,7 @@ function sanitize(c: Record<string, unknown>) {
     blessing_font: oneOf(c.blessing_font, BLESSING_FONTS),
     logo_text: typeof c.logo_text === "string" && c.logo_text.trim() ? c.logo_text.trim().slice(0, 40) : undefined,
     logo_image_url: logoUrl(c.logo_image_url),
+    proximity_check: typeof c.proximity_check === "boolean" ? c.proximity_check : undefined,
     screensaver_style: oneOf(c.screensaver_style, SCREENSAVER_OPTIONS.map((o) => o.value)),
     screensaver_tagline: str(c.screensaver_tagline, 80)?.trim(),
     texts: sanitizeTexts(c.texts),

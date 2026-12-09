@@ -785,3 +785,100 @@ create policy "admin uploads design images" on storage.objects
   for insert to anon, authenticated
   with check (bucket_id = 'booth-media'
               and name ~ '^(overlays/frame-[0-9]{10,16}\.png|covers/cover-[0-9]{10,16}\.(png|jpg)|backdrops/backdrop-[0-9]{10,16}\.(png|jpg)|logos/logo-[0-9]{10,16}\.(png|jpg))$');
+
+-- ---------------------------------------------------------------------
+-- 14. One booth per turn: a second open booth page (Safari tab + Home Screen app, another device)
+--     must never shoot the same turn — that caused double countdowns and jumping instructions.
+-- ---------------------------------------------------------------------
+alter table public.booth_queue add column if not exists booth_id text;
+
+create or replace function public.queue_lock_booth(p_entry uuid, p_booth text) returns boolean
+language sql security definer set search_path = '' as $$
+  with u as (
+    update public.booth_queue set booth_id = left(p_booth, 40)
+     where id = p_entry and status = 'shooting' and (booth_id is null or booth_id = left(p_booth, 40))
+    returning 1)
+  select exists (select 1 from u)
+$$;
+revoke all on function public.queue_lock_booth(uuid, text) from public;
+grant execute on function public.queue_lock_booth(uuid, text) to anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- 15. "Be at the booth" check: when a turn starts the tablet shows a picture (turn_code 0..7);
+--     the phone offers 4 pictures and the shutter only works with the right one. 3 misses → new
+--     picture (defeats guessing). Verified here, not in the browser. Toggle: proximity_check.
+-- ---------------------------------------------------------------------
+alter table public.booth_config add column if not exists proximity_check boolean not null default true;
+alter table public.booth_queue  add column if not exists turn_code   smallint;
+alter table public.booth_queue  add column if not exists code_misses smallint not null default 0;
+
+create or replace function public.queue_set_turn_code() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if new.status = 'active' and (tg_op = 'INSERT' or old.status is distinct from 'active') then
+    new.turn_code := floor(random() * 8)::smallint;
+    new.code_misses := 0;
+  end if;
+  return new;
+end $$;
+drop trigger if exists booth_queue_turn_code on public.booth_queue;
+create trigger booth_queue_turn_code before insert or update of status on public.booth_queue
+  for each row execute function public.queue_set_turn_code();
+
+-- the tablet: which picture to show for the active turn
+create or replace function public.queue_turn_code(p_entry uuid) returns smallint
+language sql stable security definer set search_path = '' as $$
+  select q.turn_code from public.booth_queue q where q.id = p_entry and q.status = 'active'
+$$;
+
+-- the phone: 4 pictures (the right one + 3 others), stable order for this turn; null = no check
+create or replace function public.queue_turn_choices(p_token uuid) returns smallint[]
+language sql stable security definer set search_path = '' as $$
+  with e as (
+    select q.id, q.turn_code from public.booth_queue q
+      join public.booth_queue_tokens k on k.entry_id = q.id
+     where k.token = p_token and q.status = 'active' and q.turn_code is not null
+       and coalesce((select proximity_check from public.booth_config where id = 1), true)),
+  others as (
+    select c::smallint as c from e, generate_series(0, 7) c
+     where c <> e.turn_code order by md5(e.id::text || c || e.turn_code) limit 3),
+  pick as (select turn_code as c from e union all select c from others)
+  select array_agg(p.c order by md5((select id::text from e) || p.c)) from pick p
+$$;
+
+drop function if exists public.queue_claim(uuid, text);
+create or replace function public.queue_claim(p_token uuid, p_layout text default null, p_choice smallint default null)
+returns json language plpgsql security definer set search_path = '' as $$
+declare e public.booth_queue; v_layouts jsonb; v_layout text; v_check boolean;
+begin
+  perform public.queue_tick();
+  select q.* into e from public.booth_queue q
+    join public.booth_queue_tokens k on k.entry_id = q.id where k.token = p_token for update of q;
+  if not found or e.status <> 'active' then
+    raise exception 'not_your_turn' using errcode = 'P0001';
+  end if;
+  select coalesce(proximity_check, true), enabled_layouts into v_check, v_layouts from public.booth_config where id = 1;
+  if v_check and e.turn_code is not null and (p_choice is null or p_choice <> e.turn_code) then
+    -- a wrong picture is recorded (no exception, so the counter is kept); 3 misses → a new picture
+    if e.code_misses + 1 >= 3 then
+      update public.booth_queue set turn_code = (e.turn_code + 1 + floor(random() * 7)::int) % 8, code_misses = 0 where id = e.id;
+      return json_build_object('error', 'wrong_code', 'reshuffled', true);
+    end if;
+    update public.booth_queue set code_misses = e.code_misses + 1 where id = e.id;
+    return json_build_object('error', 'wrong_code', 'reshuffled', false);
+  end if;
+  v_layout := case when p_layout is not null and v_layouts ? p_layout then p_layout
+                   when e.layout_mode is not null and v_layouts ? e.layout_mode then e.layout_mode
+                   else v_layouts ->> 0 end;
+  update public.booth_queue set status = 'shooting', shooting_started_at = now(), layout_mode = v_layout
+   where id = e.id;
+  return json_build_object('entry_id', e.id, 'layout', v_layout);
+end $$;
+
+revoke all on function public.queue_set_turn_code()                from public, anon, authenticated;
+revoke all on function public.queue_turn_code(uuid)                from public;
+revoke all on function public.queue_turn_choices(uuid)             from public;
+revoke all on function public.queue_claim(uuid, text, smallint)    from public;
+grant execute on function public.queue_turn_code(uuid)             to anon, authenticated;
+grant execute on function public.queue_turn_choices(uuid)          to anon, authenticated;
+grant execute on function public.queue_claim(uuid, text, smallint) to anon, authenticated;
