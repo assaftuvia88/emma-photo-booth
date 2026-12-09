@@ -23,6 +23,18 @@ export default function CompositionCanvas({ config, photos, blessing, className 
   // the overlay PNG, only while it belongs to the current design (derived, so no reset in an effect is needed)
   const overlayUrl = config.frame_style === "custom_png" ? config.custom_overlay_url : null;
   const overlay = overlayUrl && loaded?.url === overlayUrl ? loaded.img : null;
+  // the design's background image (same derived-state pattern)
+  const bgUrl = config.bg_image_url;
+  const [bgLoaded, setBgLoaded] = useState<{ url: string; img: Img | null } | null>(null);
+  const background = bgUrl && bgLoaded?.url === bgUrl ? bgLoaded.img : null;
+  useEffect(() => {
+    if (!bgUrl) return;
+    let alive = true;
+    loadImage(bgUrl)
+      .then((img) => { if (alive) setBgLoaded({ url: bgUrl, img }); })
+      .catch(() => { if (alive) setBgLoaded({ url: bgUrl, img: null }); });
+    return () => { alive = false; };
+  }, [bgUrl]);
 
   useEffect(() => {
     if (!overlayUrl) return;
@@ -43,8 +55,8 @@ export default function CompositionCanvas({ config, photos, blessing, className 
     if (!c || !imgs) return;
     c.width = W; c.height = H;
     const ctx = c.getContext("2d");
-    if (ctx) drawComposition(ctx, config, imgs, overlay, { blessing });
-  }, [config, imgs, overlay, W, H, fontTick, blessing]);
+    if (ctx) drawComposition(ctx, config, imgs, overlay, { blessing, background });
+  }, [config, imgs, overlay, W, H, fontTick, blessing, background]);
 
   return (
     <canvas

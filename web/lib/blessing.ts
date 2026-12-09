@@ -33,7 +33,8 @@ export async function stampPolaroidBlessing(opts: {
   if (template.frame_style === "custom_png" && template.custom_overlay_url)
     overlay = await loadImage(template.custom_overlay_url).catch(() => null);
 
-  const canvas = await renderFinal(template, shots, overlay, { blessing: text });
+  const background = template.bg_image_url ? await loadImage(template.bg_image_url).catch(() => null) : null;
+  const canvas = await renderFinal(template, shots, overlay, { blessing: text, background });
   const blob = await canvasToBlob(canvas, "image/jpeg", 0.92);
   const sb = supabase();
   const path = `sessions/${id}/blessing_${Date.now()}.jpg`;

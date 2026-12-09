@@ -21,17 +21,12 @@ function anchorDownload(blob: Blob, filename: string) {
 const isAbort = (e: unknown) => (e as Error)?.name === "AbortError";
 
 /**
- * "Save to gallery": on iOS/Android the native share sheet offers "Save Image",
- * which puts the photo straight into the camera roll. Desktop falls back to a download.
+ * "Save": a direct download (no share sheet). Android → Downloads/Gallery; iPhone → the Files app
+ * (Downloads); desktop → the downloads folder. "Share" is the separate button for the share sheet.
  */
 export async function saveToGallery(url: string, filename: string) {
   try {
-    const file = await toFile(url, filename);
-    const isTouch = typeof navigator !== "undefined" && navigator.maxTouchPoints > 0;
-    if (isTouch && navigator.canShare?.({ files: [file] })) {
-      try { await navigator.share({ files: [file] }); return; } catch (e) { if (isAbort(e)) return; }
-    }
-    anchorDownload(file, filename);
+    anchorDownload(await toFile(url, filename), filename);
   } catch {
     window.open(url, "_blank");
   }

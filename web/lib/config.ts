@@ -1,6 +1,10 @@
 export type LayoutMode = "single" | "polaroid" | "strip_3" | "collage_2x2";
 export type AspectRatio = "3:2" | "2:3" | "4:5" | "1:1" | "9:16";
-export type FrameStyle = "none" | "clean_border" | "double_gold" | "confetti" | "custom_png" | "marquee";
+export type FrameStyle = "none" | "clean_border" | "double_gold" | "confetti" | "custom_png" | "marquee" | "stars" | "stripes" | "film";
+/** the cut of each photo (lib/shapes.ts) */
+export type PhotoShape = "rect" | "arch" | "oval" | "heart" | "scallop" | "stamp" | "ticket";
+/** decorative card behind the polaroid blessing (lib/shapes.ts) */
+export type BlessingFrame = "none" | "ticket" | "scallop" | "ribbon" | "gold" | "hearts" | "stars";
 export type FontFamily = "Heebo" | "Rubik" | "Varela Round" | "Secular One";
 
 export interface BoothConfig {
@@ -11,6 +15,9 @@ export interface BoothConfig {
   aspect_ratio: AspectRatio;
   frame_style: FrameStyle;
   custom_overlay_url: string | null;
+  /** uploaded image behind the photos and the text box (the text box itself stays solid) */
+  bg_image_url: string | null;
+  photo_shape: PhotoShape;
   bg_color: string;
   accent_color: string;
   banner_bg_color: string;
@@ -52,13 +59,14 @@ export interface BoothConfig {
   enabled_layouts: LayoutMode[];
   layout_templates: Partial<Record<LayoutMode, Partial<TemplateFields>>>;
   blessing_font: BlessingFont;
+  blessing_frame: BlessingFrame;
   album_cover: AlbumCover;
   updated_at?: string;
 }
 
 /** Visual fields that each design (layout) can override. Everything else is shared. */
 export const TEMPLATE_KEYS = [
-  "aspect_ratio", "frame_style", "custom_overlay_url", "bg_color", "accent_color", "banner_bg_color",
+  "aspect_ratio", "frame_style", "custom_overlay_url", "bg_image_url", "photo_shape", "bg_color", "accent_color", "banner_bg_color",
   "text_color", "font_family", "font_size", "border_width", "photo_gap", "corner_radius",
 ] as const;
 export type TemplateKey = (typeof TEMPLATE_KEYS)[number];
@@ -174,6 +182,8 @@ export const DEFAULT_CONFIG: BoothConfig = {
   aspect_ratio: "3:2",
   frame_style: "double_gold",
   custom_overlay_url: null,
+  bg_image_url: null,
+  photo_shape: "rect",
   bg_color: "#FDF4F8",
   accent_color: "#D4AF37",
   banner_bg_color: "#FFFCF5",
@@ -206,6 +216,7 @@ export const DEFAULT_CONFIG: BoothConfig = {
   enabled_layouts: ["collage_2x2"],
   layout_templates: {},
   blessing_font: "Gveret Levin",
+  blessing_frame: "ticket",
   album_cover: DEFAULT_COVER,
 };
 
@@ -241,12 +252,34 @@ export const ASPECT_OPTIONS: { value: AspectRatio; label: string }[] = [
   { value: "9:16", label: "9:16 · סטורי" },
 ];
 
+export const PHOTO_SHAPES: { value: PhotoShape; label: string }[] = [
+  { value: "rect", label: "▭ רגיל" },
+  { value: "arch", label: "⌒ קשת" },
+  { value: "oval", label: "⬭ אובל" },
+  { value: "heart", label: "♥ לב" },
+  { value: "scallop", label: "❀ תחרה" },
+  { value: "stamp", label: "✉ בול דואר" },
+  { value: "ticket", label: "🎟 כרטיס קרקס" },
+];
+export const BLESSING_FRAMES: { value: BlessingFrame; label: string }[] = [
+  { value: "ticket", label: "🎟 כרטיס קרקס" },
+  { value: "scallop", label: "❀ תחרה" },
+  { value: "ribbon", label: "🎀 סרט" },
+  { value: "gold", label: "✦ זהב קלאסי" },
+  { value: "hearts", label: "♥ לבבות" },
+  { value: "stars", label: "★ כוכבים" },
+  { value: "none", label: "ללא" },
+];
+
 export const FRAME_OPTIONS: { value: FrameStyle; label: string }[] = [
   { value: "marquee", label: "נורות קרקס" },
   { value: "none", label: "ללא" },
   { value: "clean_border", label: "מסגרת נקייה" },
   { value: "double_gold", label: "זהב כפול" },
   { value: "confetti", label: "קונפטי" },
+  { value: "stars", label: "כוכבי זהב" },
+  { value: "stripes", label: "פסי קרקס" },
+  { value: "film", label: "סרט צילום" },
   { value: "custom_png", label: "PNG מותאם" },
 ];
 
@@ -354,6 +387,8 @@ export function normalizeConfig(raw: Partial<BoothConfig> | null | undefined): B
   c.layout_templates = c.layout_templates && typeof c.layout_templates === "object" ? c.layout_templates : {};
   c.album_cover = { ...DEFAULT_COVER, ...(c.album_cover ?? {}) };
   if (!BLESSING_FONTS.includes(c.blessing_font)) c.blessing_font = "Gveret Levin";
+  if (!BLESSING_FRAMES.some((o) => o.value === c.blessing_frame)) c.blessing_frame = "ticket";
+  if (!PHOTO_SHAPES.some((o) => o.value === c.photo_shape)) c.photo_shape = "rect";
   return c;
 }
 

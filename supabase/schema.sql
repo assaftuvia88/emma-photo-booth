@@ -1021,3 +1021,20 @@ revoke all on function public.queue_checkin(uuid, smallint)       from public;
 grant execute on function public.queue_turn_pic(uuid)             to anon, authenticated;
 grant execute on function public.queue_checkin_options(uuid)      to anon, authenticated;
 grant execute on function public.queue_checkin(uuid, smallint)    to anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- 17. Design extras: background image behind photos + text box, special photo cuts,
+--     decorative blessing frames on the polaroid, more frame decorations
+-- ---------------------------------------------------------------------
+alter table public.booth_config add column if not exists bg_image_url   text;
+alter table public.booth_config add column if not exists photo_shape    text not null default 'rect';
+alter table public.booth_config add column if not exists blessing_frame text not null default 'ticket';
+alter table public.booth_config drop constraint if exists booth_config_frame_style_check;
+alter table public.booth_config add constraint booth_config_frame_style_check check (
+  frame_style in ('none','clean_border','double_gold','confetti','custom_png','marquee','stars','stripes','film'));
+alter table public.booth_config drop constraint if exists booth_config_photo_shape_check;
+alter table public.booth_config add constraint booth_config_photo_shape_check check (
+  photo_shape in ('rect','arch','oval','heart','scallop','stamp','ticket'));
+alter table public.booth_config drop constraint if exists booth_config_blessing_frame_check;
+alter table public.booth_config add constraint booth_config_blessing_frame_check check (
+  blessing_frame in ('none','ticket','scallop','ribbon','gold','hearts','stars'));

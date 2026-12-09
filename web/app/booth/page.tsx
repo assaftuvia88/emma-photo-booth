@@ -401,7 +401,8 @@ export default function BoothPage() {
       }
       // a blessing written in the queue is written straight onto a polaroid
       const blessing = cfg.layout_mode === "polaroid" ? opts.message ?? null : null;
-      const finalCanvas = await renderFinal(cfg, caps, overlay, { blessing });
+      const background = cfg.bg_image_url ? await loadImage(cfg.bg_image_url).catch(() => null) : null;
+      const finalCanvas = await renderFinal(cfg, caps, overlay, { blessing, background });
       const finalBlob = await canvasToBlob(finalCanvas, "image/jpeg", 0.9);
       finalCanvas.width = finalCanvas.height = 0; // release the big canvas now (iOS canvas memory budget)
 

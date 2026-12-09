@@ -1,4 +1,5 @@
 /** Shared canvas renderer: used by /admin (live preview) and /booth (final output). */
+import { drawBlessingFrame, photoShapePath, strokable } from "./shapes";
 import { BOLD_FONTS, BoothConfig } from "./config";
 import { CONFETTI_COLORS, CONFETTI_SEED, computeGeometry, lcg, Rect, rnd } from "./geometry";
 
@@ -38,6 +39,8 @@ export function fontWeight(family: string, bold: boolean) {
 export interface DrawOptions {
   /** Guest blessing to write on the polaroid caption strip (polaroid layout only). */
   blessing?: string | null;
+  /** The design's background image (cfg.bg_image_url, loaded by the caller): behind photos + text box. */
+  background?: Img | null;
 }
 
 /** Greedy RTL word-wrap that shrinks the font until the text fits the box. */
@@ -77,6 +80,26 @@ export function drawComposition(
   ctx.clearRect(0, 0, W, H);
   ctx.fillStyle = cfg.bg_color;
   ctx.fillRect(0, 0, W, H);
+  // 0. background image (cover) — the text box is drawn solid on top, so it stays readable
+  if (opts.background) {
+    const bg = opts.background, k = Math.max(W / bg.w, H / bg.h);
+    ctx.drawImage(bg.el, (W - bg.w * k) / 2, (H - bg.h * k) / 2, bg.w * k, bg.h * k);
+  }
+  // 0b. circus stripes in the outer border band
+  if (cfg.frame_style === "stripes" && B >= 8) {
+    ctx.save();
+    const band = new Path2D();
+    band.rect(0, 0, W, H);
+    band.rect(rnd(B * 0.72), rnd(B * 0.72), W - 2 * rnd(B * 0.72), H - 2 * rnd(B * 0.72));
+    ctx.clip(band, "evenodd");
+    const sw = Math.max(10, rnd(B * 0.55));
+    ctx.fillStyle = cfg.banner_bg_color; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = accent;
+    for (let x = -H; x < W + H; x += sw * 2) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + sw, 0); ctx.lineTo(x + sw + H, H); ctx.lineTo(x + H, H); ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  }
 
   // 1. confetti (drawn under everything, so it shows in the margins)
   if (cfg.frame_style === "confetti") {
@@ -100,11 +123,20 @@ export function drawComposition(
   }
 
   // 2. photos
+  const shape = cfg.photo_shape ?? "rect";
   g.slots.forEach((s, i) => {
     const rad = Math.min(R, Math.floor(s.w / 2), Math.floor(s.h / 2));
+    const cut = photoShapePath(shape, s, rad);
+    if (shape !== "rect") {
+      // a soft shadow under special cuts lifts them off the background
+      ctx.save();
+      ctx.shadowColor = "rgba(0,0,0,.35)"; ctx.shadowBlur = Math.max(6, rnd(Math.min(s.w, s.h) * 0.03)); ctx.shadowOffsetY = Math.max(2, rnd(Math.min(s.w, s.h) * 0.01));
+      ctx.fillStyle = cfg.banner_bg_color;
+      ctx.fill(cut.path, cut.rule);
+      ctx.restore();
+    }
     ctx.save();
-    roundRectPath(ctx, s.x, s.y, s.w, s.h, rad);
-    ctx.clip();
+    ctx.clip(cut.path, cut.rule);
     const im = images.length ? images[i % images.length] : null;
     if (im) {
       const scale = Math.max(s.w / im.w, s.h / im.h);
@@ -115,8 +147,12 @@ export function drawComposition(
       ctx.fillRect(s.x, s.y, s.w, s.h);
     }
     ctx.restore();
-    if (cfg.frame_style === "clean_border") strokeInside(ctx, s, rad, thin * 2, accent);
-    if (cfg.frame_style === "double_gold" || cfg.frame_style === "marquee") strokeInside(ctx, s, rad, thin, accent);
+    if (shape === "rect") {
+      if (cfg.frame_style === "clean_border") strokeInside(ctx, s, rad, thin * 2, accent);
+      if (cfg.frame_style === "double_gold" || cfg.frame_style === "marquee" || cfg.frame_style === "stars") strokeInside(ctx, s, rad, thin, accent);
+    } else if (strokable(shape) && cfg.frame_style !== "none" && cfg.frame_style !== "custom_png") {
+      ctx.save(); ctx.lineWidth = cfg.frame_style === "clean_border" ? thin * 2 : thin; ctx.strokeStyle = accent; ctx.stroke(cut.path); ctx.restore();
+    }
   });
 
   // 3. banner + texts
@@ -147,11 +183,16 @@ export function drawComposition(
     if (blessing) {
       // polaroid caption: handwritten blessing on top, a small event title underneath
       const titleBoxH = g.title ? rnd(b.h * 0.26) : 0;
-      const box = { y: b.y + g.pad * 0.6, h: b.h - titleBoxH - g.pad * 1.2 };
-      const fit = fitText(ctx, blessing, cfg.blessing_font, maxW, box.h, rnd(b.h * 0.34));
+      // a decorative card (ticket / lace / ribbon …) behind the handwriting; text stays inside it
+      const area = { x: b.x + g.pad * 0.3, y: b.y + g.pad * 0.3, w: b.w - g.pad * 0.6, h: b.h - titleBoxH - g.pad * 0.5 };
+      const inner = drawBlessingFrame(ctx, cfg.blessing_frame ?? "none", area, accent, cfg.banner_bg_color);
+      const framed = (cfg.blessing_frame ?? "none") !== "none";
+      const box = framed ? { y: inner.y, h: inner.h } : { y: b.y + g.pad * 0.6, h: b.h - titleBoxH - g.pad * 1.2 };
+      const fit = fitText(ctx, blessing, cfg.blessing_font, framed ? inner.w : maxW, box.h, rnd(b.h * 0.34));
       const top = box.y + (box.h - fit.lines.length * fit.lh) / 2 + fit.lh / 2;
       ctx.fillStyle = cfg.text_color;
-      fit.lines.forEach((l, i) => ctx.fillText(l, cx, top + i * fit.lh));
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      fit.lines.forEach((l, i) => ctx.fillText(l, framed ? inner.x + inner.w / 2 : cx, top + i * fit.lh));
       if (g.title) {
         let size = Math.min(g.title.size, rnd(titleBoxH * 0.62));
         const w = fontWeight(cfg.font_family, true);
@@ -202,6 +243,39 @@ export function drawComposition(
       ctx.fillStyle = b;
       ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
     }
+  }
+
+  // 4c. golden stars running around the border
+  if (cfg.frame_style === "stars" && B >= 10) {
+    const inset = B / 2, r = Math.max(5, rnd(B * 0.24)), step = Math.max(r * 3, rnd(B * 1.1));
+    ctx.fillStyle = accent;
+    const run = (x0: number, y0: number, x1: number, y1: number) => {
+      const len = Math.hypot(x1 - x0, y1 - y0), n = Math.max(1, Math.round(len / step));
+      for (let i = 0; i < n; i++) {
+        const x = x0 + ((x1 - x0) * i) / n, y = y0 + ((y1 - y0) * i) / n, rr = i % 2 ? r * 0.7 : r;
+        ctx.beginPath();
+        for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + (k * Math.PI) / 5, q = k % 2 ? rr * 0.45 : rr; ctx.lineTo(x + q * Math.cos(a), y + q * Math.sin(a)); }
+        ctx.closePath(); ctx.fill();
+      }
+    };
+    run(inset, inset, W - inset, inset); run(W - inset, inset, W - inset, H - inset);
+    run(W - inset, H - inset, inset, H - inset); run(inset, H - inset, inset, inset);
+  }
+
+  // 4d. film strip: dark border with sprocket holes
+  if (cfg.frame_style === "film" && B >= 10) {
+    ctx.save();
+    const band = new Path2D();
+    band.rect(0, 0, W, H);
+    band.rect(rnd(B * 0.8), rnd(B * 0.8), W - 2 * rnd(B * 0.8), H - 2 * rnd(B * 0.8));
+    ctx.fillStyle = "#141414"; ctx.fill(band, "evenodd");
+    const hw = Math.max(6, rnd(B * 0.34)), hh = Math.max(5, rnd(B * 0.24)), gap = hw * 1.9, y0 = rnd(B * 0.4 - hh / 2);
+    ctx.fillStyle = "#f4efe6";
+    for (let x = gap / 2; x < W - hw; x += gap) {
+      roundRectPath(ctx, x, y0, hw, hh, hh * 0.25); ctx.fill();
+      roundRectPath(ctx, x, H - y0 - hh, hw, hh, hh * 0.25); ctx.fill();
+    }
+    ctx.restore();
   }
 
   // 5. custom transparent PNG on top

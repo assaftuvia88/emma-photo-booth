@@ -1,5 +1,5 @@
 import {
-  ASPECT_OPTIONS, BLESSING_FONTS, BUILTIN_BACKDROPS, COVER_FONTS, COVER_STYLES, DEFAULT_COVER, FONT_OPTIONS, FRAME_OPTIONS,
+  ASPECT_OPTIONS, BLESSING_FONTS, BLESSING_FRAMES, PHOTO_SHAPES, BUILTIN_BACKDROPS, COVER_FONTS, COVER_STYLES, DEFAULT_COVER, FONT_OPTIONS, FRAME_OPTIONS,
   isLayout, LAYOUT_OPTIONS, SCREENSAVER_OPTIONS, TEMPLATE_KEYS,
 } from "@/lib/config";
 import { isTextKey } from "@/lib/texts";
@@ -75,6 +75,8 @@ function sanitizeTemplate(c: Record<string, unknown>) {
     aspect_ratio: oneOf(c.aspect_ratio, ASPECT_OPTIONS.map((o) => o.value)),
     frame_style: oneOf(c.frame_style, FRAME_OPTIONS.map((o) => o.value)),
     custom_overlay_url: overlayUrl(c.custom_overlay_url),
+    bg_image_url: backdropUrl(c.bg_image_url),
+    photo_shape: oneOf(c.photo_shape, PHOTO_SHAPES.map((o) => o.value)),
     bg_color: color(c.bg_color),
     accent_color: color(c.accent_color),
     banner_bg_color: color(c.banner_bg_color),
@@ -128,6 +130,9 @@ function sanitize(c: Record<string, unknown>) {
     queue_enabled: typeof c.queue_enabled === "boolean" ? c.queue_enabled : undefined,
     queue_turn_seconds: int(c.queue_turn_seconds, 15, 300),
     blessing_font: oneOf(c.blessing_font, BLESSING_FONTS),
+    blessing_frame: oneOf(c.blessing_frame, BLESSING_FRAMES.map((o) => o.value)),
+    bg_image_url: backdropUrl(c.bg_image_url),
+    photo_shape: oneOf(c.photo_shape, PHOTO_SHAPES.map((o) => o.value)),
     logo_text: typeof c.logo_text === "string" && c.logo_text.trim() ? c.logo_text.trim().slice(0, 40) : undefined,
     logo_image_url: logoUrl(c.logo_image_url),
     proximity_check: typeof c.proximity_check === "boolean" ? c.proximity_check : undefined,

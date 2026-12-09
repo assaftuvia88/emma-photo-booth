@@ -5,7 +5,7 @@ import { Check, ExternalLink, KeyRound, Loader2, Pencil, RotateCcw, Save, Upload
 import CompositionCanvas from "@/components/CompositionCanvas";
 import {
   ASPECT_OPTIONS, BLESSING_FONTS, BoothConfig, DIMENSIONS, FONT_OPTIONS, FRAME_OPTIONS, isTemplateKey, LAYOUT_OPTIONS,
-  LayoutMode, layoutLabel, normalizeConfig, pickTemplate, PRESETS, presetFor, resolveLayout, SCREENSAVER_OPTIONS, shotCount,
+  LayoutMode, layoutLabel, normalizeConfig, pickTemplate, PRESETS, presetFor, resolveLayout, SCREENSAVER_OPTIONS, shotCount, BLESSING_FRAMES, PHOTO_SHAPES,
 } from "@/lib/config";
 import { Chips, ColorInput, Field, input, Section, Slider, Toggle } from "./ui";
 import QueuePanel from "./QueuePanel";
@@ -18,12 +18,10 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
   const [picked, setEditing] = useState<LayoutMode>(saved.enabled_layouts[0]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [uploading, setUploading] = useState(false);
   const [newPin, setNewPin] = useState("");
   const [showBlessing, setShowBlessing] = useState(true);
   const [sampleBlessing, setSampleBlessing] = useState(SAMPLE_BLESSING);
   const [promptText, setPromptText] = useState(saved.prompts.join("\n"));
-  const fileRef = useRef<HTMLInputElement>(null);
 
   // the album cover is edited (and saved) in its own tab
   const OTHER_TABS = { updated_at: 0, album_cover: 0, chroma_enabled: 0, chroma_key_color: 0, chroma_similarity: 0, chroma_smoothness: 0, chroma_spill: 0, realism: 0, backdrops: 0, texts: 0 };
@@ -96,6 +94,22 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
     } finally { setBusy(false); setTimeout(() => setMsg(null), 4000); }
   };
 
+  const bgRef = useRef<HTMLInputElement>(null);
+  const [bgUploading, setBgUploading] = useState(false);
+  const uploadBg = async (f: File) => {
+    setBgUploading(true); setMsg(null);
+    try {
+      const fd = new FormData();
+      fd.append("pin", pin); fd.append("file", await prepareImage(f, { maxSide: 2400, png: false })); fd.append("kind", "backdrop");
+      const r = await fetch("/api/admin/upload", { method: "POST", body: fd });
+      const d = await r.json().catch(() => ({ error: r.status === 413 ? "הקובץ גדול מדי" : `שגיאת שרת (${r.status}), נסו שוב` }));
+      if (!r.ok) throw new Error(d.error);
+      set("bg_image_url", d.url);
+      setMsg({ ok: true, text: "הרקע הועלה — לחצו שמירה כדי להחיל" });
+    } catch (e) {
+      setMsg({ ok: false, text: (e as Error).message });
+    } finally { setBgUploading(false); if (bgRef.current) bgRef.current.value = ""; }
+  };
   const logoRef = useRef<HTMLInputElement>(null);
   const [logoUploading, setLogoUploading] = useState(false);
   const uploadLogo = async (f: File) => {
@@ -111,22 +125,6 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
     } catch (e) {
       setMsg({ ok: false, text: (e as Error).message });
     } finally { setLogoUploading(false); if (logoRef.current) logoRef.current.value = ""; }
-  };
-
-  const upload = async (f: File) => {
-    setUploading(true); setMsg(null);
-    try {
-      const fd = new FormData();
-      fd.append("pin", pin); fd.append("file", await prepareImage(f, { maxSide: 2400, png: true })); fd.append("kind", "overlay");
-      const r = await fetch("/api/admin/upload", { method: "POST", body: fd });
-      const d = await r.json().catch(() => ({ error: r.status === 413 ? "הקובץ גדול מדי" : `שגיאת שרת (${r.status}), נסו שוב` }));
-      if (!r.ok) throw new Error(d.error);
-      set("custom_overlay_url", d.url);
-      set("frame_style", "custom_png");
-      setMsg({ ok: true, text: "המסגרת הועלתה — לחצו שמירה כדי להחיל" });
-    } catch (e) {
-      setMsg({ ok: false, text: (e as Error).message });
-    } finally { setUploading(false); if (fileRef.current) fileRef.current.value = ""; }
   };
 
   const [W, H] = DIMENSIONS[view.aspect_ratio];
@@ -238,27 +236,35 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
           </Field>
         </Section>
 
-        <Section title="🖼️ מסגרת">
-          <Chips value={view.frame_style} onChange={(v) => set("frame_style", v)} options={FRAME_OPTIONS} />
-          {(
-            <div className="rounded-xl border-2 border-dashed border-violet-300 bg-violet-50/50 p-4 text-sm">
-              <p className="mb-1 font-bold text-violet-800">🖼️ מסגרת משלכם</p>
-              <p className="mb-3 text-slate-600">
-                העלו קובץ <b>PNG שקוף</b> במידות <b dir="ltr">{W}×{H}</b> (אפשר להכין בקנבה: מסגרת עם &quot;חור&quot; שקוף באמצע).
-                החלקים השקופים יחשפו את התמונות. ההעלאה בוחרת אוטומטית את המסגרת &quot;PNG מותאם&quot;.
-              </p>
-              <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
-              <button type="button" onClick={() => fileRef.current?.click()} disabled={uploading} className="btn bg-white text-violet-700 shadow-sm">
-                {uploading ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />} {view.custom_overlay_url ? "החלפת המסגרת" : "העלאת מסגרת PNG"}
+        <Section title="✂️ צורת התמונה (חיתוך)">
+          <Chips value={view.photo_shape} onChange={(v) => set("photo_shape", v)} options={PHOTO_SHAPES} />
+        </Section>
+
+        <Section title="🖼️ מסגרת וקישוט">
+          <Chips value={view.frame_style} onChange={(v) => set("frame_style", v)}
+            options={FRAME_OPTIONS.filter((o) => o.value !== "custom_png" || view.frame_style === "custom_png")} />
+        </Section>
+
+        <Section title="🌄 תמונת רקע">
+          <div className="rounded-xl border-2 border-dashed border-violet-300 bg-violet-50/50 p-4 text-sm">
+            <p className="mb-3 text-slate-600">
+              תמונה שתופיע <b>מאחורי התמונות ומאחורי תיבת הטקסט</b>. התיבה עצמה נשארת בצבע אחיד, כך שהכיתוב קריא.
+              כל תמונה (JPG / PNG / WebP) מתאימה, רצוי לפחות <b dir="ltr">{W}×{H}</b>.
+            </p>
+            <input ref={bgRef} type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && uploadBg(e.target.files[0])} />
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="button" onClick={() => bgRef.current?.click()} disabled={bgUploading} className="btn bg-white text-violet-700 shadow-sm">
+                {bgUploading ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />} {view.bg_image_url ? "החלפת הרקע" : "העלאת תמונת רקע"}
               </button>
-              {view.custom_overlay_url && (
-                <div className="mt-3 flex items-center gap-2">
-                  <a href={view.custom_overlay_url} target="_blank" className="truncate text-xs text-violet-600 underline" dir="ltr">{view.custom_overlay_url.split("/").pop()}</a>
-                  <button type="button" onClick={() => set("custom_overlay_url", null)} className="text-xs text-rose-600">הסרה</button>
-                </div>
+              {view.bg_image_url && (
+                <>
+                  {/* eslint-disable-next-line @next/next/no-img-element -- admin preview of an uploaded background */}
+                  <img src={view.bg_image_url} alt="תמונת הרקע" className="h-12 w-auto rounded" />
+                  <button type="button" onClick={() => set("bg_image_url", null)} className="text-xs text-rose-600">הסרת הרקע</button>
+                </>
               )}
             </div>
-          )}
+          </div>
         </Section>
 
         <Section title="🎨 צבעים ומרווחים">
@@ -334,6 +340,10 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
           </Field>
           <Field label="כותרת משנה (אופציונלי)">
             <input className={input} value={draft.event_subtitle} maxLength={160} placeholder="למשל: 13.12.2026 · אולמי הגן" onChange={(e) => set("event_subtitle", e.target.value)} />
+          </Field>
+          <Field label="מסגרת לברכה על הפולארויד">
+            <Chips value={draft.blessing_frame} onChange={(v) => set("blessing_frame", v)} options={BLESSING_FRAMES} />
+            <p className="mt-1 text-xs text-slate-500">רואים אותה בתצוגה למעלה כשעורכים את עיצוב הפולארויד עם &quot;תצוגה מקדימה של ברכה&quot;.</p>
           </Field>
           <Field label="כתב יד לברכות (על הפולארויד ובספר האלבום)">
             <div className="grid grid-cols-2 gap-2">
