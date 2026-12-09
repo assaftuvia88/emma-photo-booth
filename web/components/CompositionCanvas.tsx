@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BoothConfig, DIMENSIONS } from "@/lib/config";
-import { drawComposition, ensureFonts, Img, loadImage, makeSamplePhotos } from "@/lib/compose";
+import { drawComposition, ensureFonts, Img, loadImage, makeSamplePhotos, photoLogoUrl } from "@/lib/compose";
 
 let SAMPLES: Img[] | null = null;
 const samplePhotos = () => (SAMPLES ??= makeSamplePhotos());
@@ -36,6 +36,19 @@ export default function CompositionCanvas({ config, photos, blessing, className 
     return () => { alive = false; };
   }, [bgUrl]);
 
+  // the event logo stamped on the photo (same derived-state pattern)
+  const logoUrl = photoLogoUrl(config);
+  const [logoLoaded, setLogoLoaded] = useState<{ url: string; img: Img | null } | null>(null);
+  const logo = logoUrl && logoLoaded?.url === logoUrl ? logoLoaded.img : null;
+  useEffect(() => {
+    if (!logoUrl) return;
+    let alive = true;
+    loadImage(logoUrl)
+      .then((img) => { if (alive) setLogoLoaded({ url: logoUrl, img }); })
+      .catch(() => { if (alive) setLogoLoaded({ url: logoUrl, img: null }); });
+    return () => { alive = false; };
+  }, [logoUrl]);
+
   useEffect(() => {
     if (!overlayUrl) return;
     let alive = true;
@@ -55,8 +68,8 @@ export default function CompositionCanvas({ config, photos, blessing, className 
     if (!c || !imgs) return;
     c.width = W; c.height = H;
     const ctx = c.getContext("2d");
-    if (ctx) drawComposition(ctx, config, imgs, overlay, { blessing, background });
-  }, [config, imgs, overlay, W, H, fontTick, blessing, background]);
+    if (ctx) drawComposition(ctx, config, imgs, overlay, { blessing, background, logo });
+  }, [config, imgs, overlay, W, H, fontTick, blessing, background, logo]);
 
   return (
     <canvas

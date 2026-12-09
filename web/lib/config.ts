@@ -38,6 +38,8 @@ export interface BoothConfig {
   proximity_check: boolean;
   /** Guests may restyle their photo (frame / cut / blessing frame) and pick their album page design. */
   guest_restyle: boolean;
+  /** Stamp the uploaded logo on every photo (in proportion to the design). */
+  logo_on_photo: boolean;
   /** tablet idle screen look, and the line under the logo on it */
   screensaver_style: ScreensaverStyle;
   screensaver_tagline: string;
@@ -207,6 +209,7 @@ export const DEFAULT_CONFIG: BoothConfig = {
   logo_image_url: null,
   proximity_check: true,
   guest_restyle: false,
+  logo_on_photo: true,
   screensaver_style: "circus",
   screensaver_tagline: "✦ ברוכים הבאים לקרקס ✦",
   texts: {},

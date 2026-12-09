@@ -319,7 +319,7 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
               onChange={(e) => set("logo_text", e.target.value)} />
           </Field>
           <div className="rounded-xl border-2 border-dashed border-violet-300 bg-violet-50/50 p-3 text-sm">
-            <p className="mb-2 text-slate-600">או העלו <b>תמונת לוגו</b> (PNG שקוף עדיף). היא תחליף את הטקסט בשומר המסך, בטלפון ובשלט.</p>
+            <p className="mb-2 text-slate-600">או העלו <b>תמונת לוגו</b> (PNG שקוף עדיף). היא תחליף את הטקסט בשומר המסך, בטלפון, בשלט, בדף התמונה ובאלבום.</p>
             <div className="flex flex-wrap items-center gap-3">
               <input ref={logoRef} type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && uploadLogo(e.target.files[0])} />
               <button type="button" onClick={() => logoRef.current?.click()} disabled={logoUploading} className="btn bg-white text-violet-700 shadow-sm">
@@ -333,6 +333,12 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
                 </>
               )}
             </div>
+            {draft.logo_image_url && (
+              <div className="mt-3">
+                <Toggle label="להטביע את הלוגו על כל תמונה" checked={draft.logo_on_photo} onChange={(v) => set("logo_on_photo", v)} />
+                <p className="mt-1 text-xs text-slate-500">הלוגו מוקטן לפי גודל התמונה: ליד הכותרת בתיבת הטקסט, ובפולארויד מתחת לברכה. בלי תיבת טקסט, כחותמת קטנה בפינה.</p>
+              </div>
+            )}
           </div>
           <Field label="שם החוגג/ת">
             <input className={input} value={draft.celebrant_name} maxLength={40} placeholder="אמה"

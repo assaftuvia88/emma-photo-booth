@@ -41,6 +41,28 @@ export interface DrawOptions {
   blessing?: string | null;
   /** The design's background image (cfg.bg_image_url, loaded by the caller): behind photos + text box. */
   background?: Img | null;
+  /** The event logo (cfg.logo_image_url when cfg.logo_on_photo), placed in proportion to the design. */
+  logo?: Img | null;
+}
+
+/** The logo URL to stamp on photos for this design, if any. */
+export const photoLogoUrl = (cfg: Pick<BoothConfig, "logo_image_url" | "logo_on_photo">) =>
+  cfg.logo_on_photo !== false && cfg.logo_image_url ? cfg.logo_image_url : null;
+
+/** Loads the design's background image and logo (failures just leave them out). */
+export async function loadDecor(cfg: BoothConfig): Promise<Pick<DrawOptions, "background" | "logo">> {
+  const lu = photoLogoUrl(cfg);
+  const [background, logo] = await Promise.all([
+    cfg.bg_image_url ? loadImage(cfg.bg_image_url).catch(() => null) : null,
+    lu ? loadImage(lu).catch(() => null) : null,
+  ]);
+  return { background, logo };
+}
+
+/** Logo box (w×h) that fits inside maxW×maxH keeping the logo's proportions. */
+function fitLogo(logo: Img, maxW: number, maxH: number) {
+  const k = Math.min(maxW / logo.w, maxH / logo.h);
+  return { w: rnd(logo.w * k), h: rnd(logo.h * k) };
 }
 
 /** Greedy RTL word-wrap that shrinks the font until the text fits the box. */
@@ -167,22 +189,23 @@ export function drawComposition(
 
     const cx = b.x + b.w / 2;
     const maxW = b.w - 2 * g.pad;
+    const logo = opts.logo ?? null;
     ctx.fillStyle = cfg.text_color;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     (ctx as CanvasRenderingContext2D & { direction: string }).direction = "rtl";
-    const drawLine = (t: { text: string; size: number; cy: number }, bold: boolean) => {
+    const drawLine = (t: { text: string; size: number; cy: number }, bold: boolean, lx = cx, lw = maxW) => {
       let size = t.size;
       const w = fontWeight(cfg.font_family, bold);
       const set = () => (ctx.font = `${w} ${size}px "${cfg.font_family}", sans-serif`);
       set();
-      while (ctx.measureText(t.text).width > maxW && size > 12) { size -= 2; set(); }
-      ctx.fillText(t.text, cx, t.cy);
+      while (ctx.measureText(t.text).width > lw && size > 12) { size -= 2; set(); }
+      ctx.fillText(t.text, lx, t.cy);
     };
     const blessing = cfg.layout_mode === "polaroid" ? (opts.blessing ?? "").trim() : "";
     if (blessing) {
-      // polaroid caption: handwritten blessing on top, a small event title underneath
-      const titleBoxH = g.title ? rnd(b.h * 0.26) : 0;
+      // polaroid caption: handwritten blessing on top, a small footer (logo + event title) underneath
+      const titleBoxH = logo ? rnd(b.h * 0.3) : g.title ? rnd(b.h * 0.26) : 0;
       // a decorative card (ticket / lace / ribbon …) behind the handwriting; text stays inside it
       const area = { x: b.x + g.pad * 0.3, y: b.y + g.pad * 0.3, w: b.w - g.pad * 0.6, h: b.h - titleBoxH - g.pad * 0.5 };
       const inner = drawBlessingFrame(ctx, cfg.blessing_frame ?? "none", area, accent, cfg.banner_bg_color);
@@ -193,19 +216,54 @@ export function drawComposition(
       ctx.fillStyle = cfg.text_color;
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
       fit.lines.forEach((l, i) => ctx.fillText(l, framed ? inner.x + inner.w / 2 : cx, top + i * fit.lh));
-      if (g.title) {
-        let size = Math.min(g.title.size, rnd(titleBoxH * 0.62));
+      if (titleBoxH) {
+        // footer row: [logo][title] centred as one group, sized from the caption strip so it stays in proportion
+        const rowCy = b.y + b.h - g.pad * 0.6 - titleBoxH / 2;
+        const lb = logo ? fitLogo(logo, maxW * 0.45, titleBoxH * 0.92) : { w: 0, h: 0 };
+        const gap = logo && g.title ? rnd(titleBoxH * 0.3) : 0;
+        let size = g.title ? Math.min(g.title.size, rnd(titleBoxH * (logo ? 0.5 : 0.62))) : 0;
         const w = fontWeight(cfg.font_family, true);
-        ctx.globalAlpha = 0.75;
-        ctx.font = `${w} ${size}px "${cfg.font_family}", sans-serif`;
-        while (ctx.measureText(g.title.text).width > maxW && size > 12) { size -= 2; ctx.font = `${w} ${size}px "${cfg.font_family}", sans-serif`; }
-        ctx.fillText(g.title.text, cx, b.y + b.h - g.pad * 0.6 - titleBoxH / 2);
-        ctx.globalAlpha = 1;
+        const setF = () => (ctx.font = `${w} ${size}px "${cfg.font_family}", sans-serif`);
+        let tw = 0;
+        if (g.title) {
+          setF();
+          while (ctx.measureText(g.title.text).width > maxW - lb.w - gap && size > 12) { size -= 2; setF(); }
+          tw = ctx.measureText(g.title.text).width;
+        }
+        const total = lb.w + gap + tw;
+        if (logo) ctx.drawImage(logo.el, rnd(cx + total / 2 - lb.w), rnd(rowCy - lb.h / 2), lb.w, lb.h); // RTL: logo first (right)
+        if (g.title) {
+          ctx.globalAlpha = 0.75;
+          setF();
+          ctx.fillText(g.title.text, cx - total / 2 + tw / 2, rowCy);
+          ctx.globalAlpha = 1;
+        }
+      }
+    } else if (logo) {
+      // logo at the reading start (right), texts centred in the remaining space
+      const hasText = !!(g.title || g.subtitle);
+      const lb = fitLogo(logo, hasText ? maxW * 0.34 : maxW * 0.8, b.h - g.pad * 1.1);
+      if (!hasText) ctx.drawImage(logo.el, rnd(cx - lb.w / 2), rnd(b.y + (b.h - lb.h) / 2), lb.w, lb.h);
+      else {
+        const gap = rnd(g.pad * 0.8);
+        ctx.drawImage(logo.el, rnd(b.x + b.w - g.pad - lb.w), rnd(b.y + (b.h - lb.h) / 2), lb.w, lb.h);
+        const tw = maxW - lb.w - gap, tx = b.x + g.pad + tw / 2;
+        if (g.title) drawLine(g.title, true, tx, tw);
+        if (g.subtitle) drawLine(g.subtitle, false, tx, tw);
       }
     } else {
       if (g.title) drawLine(g.title, true);
       if (g.subtitle) drawLine(g.subtitle, false);
     }
+  } else if (opts.logo && g.slots.length) {
+    // no text box: a small logo badge in the bottom corner of the photos
+    const minX = Math.min(...g.slots.map((s) => s.x)), maxY = Math.max(...g.slots.map((s) => s.y + s.h));
+    const m = Math.min(W, H), inset = rnd(m * 0.03);
+    const lb = fitLogo(opts.logo, m * 0.26, m * 0.13);
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,.45)"; ctx.shadowBlur = rnd(m * 0.012);
+    ctx.drawImage(opts.logo.el, minX + inset, maxY - inset - lb.h, lb.w, lb.h);
+    ctx.restore();
   }
 
   // 4. double gold outer frame lines

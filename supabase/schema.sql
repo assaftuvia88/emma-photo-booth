@@ -1059,3 +1059,8 @@ begin
   end if;
 end $$;
 grant update (guest_style, album_style) on public.photo_sessions to anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- 19. Branding: stamp the uploaded logo on every photo (admin toggle).
+-- ---------------------------------------------------------------------
+alter table public.booth_config add column if not exists logo_on_photo boolean not null default true;

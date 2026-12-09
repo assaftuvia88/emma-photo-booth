@@ -184,8 +184,12 @@ export default function PhotoPage({ s, n, config, onDownload }: { s: PhotoSessio
   return (
     <div className="relative flex size-full flex-col items-center px-[7cqw] pb-[12cqw] pt-[10cqw]" dir="rtl">
       {/* running head */}
-      <p className="absolute inset-x-[10cqw] top-[3.6cqw] truncate text-center text-[2.6cqw] tracking-normal text-stone-400" style={{ fontFamily: "var(--font), Heebo, sans-serif" }}>
-        {config.event_title}
+      <p className="absolute inset-x-[10cqw] top-[3.2cqw] flex items-center justify-center gap-[1.4cqw] truncate text-center text-[2.6cqw] tracking-normal text-stone-400" style={{ fontFamily: "var(--font), Heebo, sans-serif" }}>
+        {config.logo_image_url && (
+          // eslint-disable-next-line @next/next/no-img-element -- public Storage logo, sized in cqw
+          <img src={config.logo_image_url} alt="" className="h-[4.4cqw] w-auto max-w-[22cqw] object-contain opacity-90" />
+        )}
+        <span className="truncate">{config.event_title}</span>
       </p>
 
       {body}

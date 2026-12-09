@@ -81,9 +81,9 @@ export default function AlbumPage() {
     if (!config || !items) return [];
     const chrono = [...items].reverse(); // a book reads from the first photo of the evening
     return [
-      <FrontCover key="cover" cover={config.album_cover} title={config.event_title} subtitle={config.event_subtitle} />,
+      <FrontCover key="cover" cover={config.album_cover} title={config.event_title} subtitle={config.event_subtitle} logo={config.logo_image_url} />,
       ...chrono.map((s, i) => <PhotoPage key={s.id} s={s} n={i + 1} config={config} onDownload={dl} />),
-      <BackCover key="back" cover={config.album_cover} title={config.event_title} />,
+      <BackCover key="back" cover={config.album_cover} title={config.event_title} logo={config.logo_image_url} />,
     ];
   }, [config, items, dl]);
 
@@ -92,6 +92,10 @@ export default function AlbumPage() {
   return (
     <main className="event-theme event-glow min-h-dvh overflow-x-hidden">
       <header className="px-4 pb-3 pt-[max(1.25rem,env(safe-area-inset-top))] text-center">
+        {config?.logo_image_url && (
+          // eslint-disable-next-line @next/next/no-img-element -- public Storage logo
+          <img src={config.logo_image_url} alt="" className="mx-auto mb-1 h-16 w-auto max-w-[70vw] object-contain drop-shadow-[0_2px_4px_rgba(0,0,0,.25)]" />
+        )}
         <h1 className="text-[clamp(1.7rem,4.2vw,2.8rem)] font-black leading-tight" style={{ color: "var(--page-text, var(--text))" }}>{config?.event_title ?? "האלבום"}</h1>
         <div className="mt-2 flex flex-wrap items-center justify-center gap-3 text-sm">
           <span className="on-banner flex items-center gap-2 rounded-full px-3 py-1.5 font-semibold" style={{ background: "color-mix(in srgb, var(--banner) 80%, transparent)", color: "var(--ink)" }}>

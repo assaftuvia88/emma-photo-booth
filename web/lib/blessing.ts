@@ -1,6 +1,6 @@
 "use client";
 import { BoothConfig, GuestStyle, normalizeConfig, PhotoSession } from "./config";
-import { canvasToBlob, Img, loadImage, renderFinal } from "./compose";
+import { canvasToBlob, Img, loadDecor, loadImage, renderFinal } from "./compose";
 import { BUCKET, supabase } from "./supabase";
 
 export const MAX_BLESSING = 140; // fits nicely on a polaroid strip
@@ -46,8 +46,8 @@ export async function stampPolaroidBlessing(opts: {
   if (template.frame_style === "custom_png" && template.custom_overlay_url)
     overlay = await loadImage(template.custom_overlay_url).catch(() => null);
 
-  const background = template.bg_image_url ? await loadImage(template.bg_image_url).catch(() => null) : null;
-  const canvas = await renderFinal(template, shots, overlay, { blessing: text, background });
+  const decor = await loadDecor(template);
+  const canvas = await renderFinal(template, shots, overlay, { blessing: text, ...decor });
   const blob = await canvasToBlob(canvas, "image/jpeg", 0.92);
   const sb = supabase();
   const path = `sessions/${id}/blessing_${Date.now()}.jpg`;

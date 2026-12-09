@@ -137,6 +137,7 @@ function sanitize(c: Record<string, unknown>) {
     logo_image_url: logoUrl(c.logo_image_url),
     proximity_check: typeof c.proximity_check === "boolean" ? c.proximity_check : undefined,
     guest_restyle: typeof c.guest_restyle === "boolean" ? c.guest_restyle : undefined,
+    logo_on_photo: typeof c.logo_on_photo === "boolean" ? c.logo_on_photo : undefined,
     screensaver_style: oneOf(c.screensaver_style, SCREENSAVER_OPTIONS.map((o) => o.value)),
     screensaver_tagline: str(c.screensaver_tagline, 80)?.trim(),
     texts: sanitizeTexts(c.texts),

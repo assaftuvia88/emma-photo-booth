@@ -169,6 +169,10 @@ export default function GuestPage() {
     <main className="event-theme event-glow min-h-dvh pb-[env(safe-area-inset-bottom)]">
       <div className="mx-auto flex max-w-xl flex-col gap-4 px-4 pb-8 pt-[max(1rem,env(safe-area-inset-top))]">
         <header className="animate-rise text-center">
+          {config.logo_image_url && (
+            // eslint-disable-next-line @next/next/no-img-element -- public Storage logo
+            <img src={config.logo_image_url} alt="" className="mx-auto mb-1 h-14 w-auto max-w-[70vw] object-contain drop-shadow-[0_2px_4px_rgba(0,0,0,.25)]" />
+          )}
           <p className="text-sm font-bold" style={{ color: "var(--ink)", opacity: .75 }}>
             {config.event_title}{config.event_subtitle ? ` · ${config.event_subtitle}` : ""}
           </p>

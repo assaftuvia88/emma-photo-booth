@@ -78,5 +78,13 @@ export function useThemeVars(config: BoothConfig | null) {
     s.setProperty("--page-text", pageText);
     s.setProperty("--ink-base", pageText === config.text_color ? "#1c1917" : pageText);
     s.setProperty("--font", `"${config.font_family}"`);
+    // branding: the uploaded logo becomes the tab / home-screen icon
+    if (config.logo_image_url) {
+      for (const rel of ["icon", "apple-touch-icon"]) {
+        let l = document.head.querySelector<HTMLLinkElement>(`link[rel="${rel}"][data-brand]`);
+        if (!l) { l = document.createElement("link"); l.rel = rel; l.dataset.brand = "1"; document.head.appendChild(l); }
+        l.href = config.logo_image_url;
+      }
+    }
   }, [config]);
 }

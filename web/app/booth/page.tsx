@@ -10,7 +10,7 @@ import { ChromaKeyer } from "@/lib/chroma";
 import { backdropImage, findBackdrop } from "@/lib/backdrops";
 import CompositionCanvas from "@/components/CompositionCanvas";
 import { MAX_BLESSING, saveBlessingText, stampPolaroidBlessing } from "@/lib/blessing";
-import { canvasToBlob, ensureFonts, Img, loadImage, renderFinal } from "@/lib/compose";
+import { canvasToBlob, ensureFonts, Img, loadDecor, loadImage, renderFinal } from "@/lib/compose";
 import { makeGif } from "@/lib/gif";
 import { beep, shutter, unlockAudio } from "@/lib/beep";
 import { useBoothConfig, useThemeVars } from "@/lib/hooks";
@@ -401,8 +401,8 @@ export default function BoothPage() {
       }
       // a blessing written in the queue is written straight onto a polaroid
       const blessing = cfg.layout_mode === "polaroid" ? opts.message ?? null : null;
-      const background = cfg.bg_image_url ? await loadImage(cfg.bg_image_url).catch(() => null) : null;
-      const finalCanvas = await renderFinal(cfg, caps, overlay, { blessing, background });
+      const decor = await loadDecor(cfg);
+      const finalCanvas = await renderFinal(cfg, caps, overlay, { blessing, ...decor });
       const finalBlob = await canvasToBlob(finalCanvas, "image/jpeg", 0.9);
       finalCanvas.width = finalCanvas.height = 0; // release the big canvas now (iOS canvas memory budget)
 
