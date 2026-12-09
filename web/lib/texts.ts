@@ -40,7 +40,7 @@ export const TEXT_DEFS: TextDef[] = [
   { key: "q_name_err", group: "phone", label: "כששוכחים שם", def: "כתבו שם כדי שיראו מי בתור" },
   { key: "q_continue", group: "phone", label: "כפתור המשך", def: "המשך" },
   { key: "q_design_title", group: "phone", label: "בחירת סוג תמונה", def: "איזה סוג תמונה?" },
-  { key: "q_backdrop_title", group: "phone", label: "בחירת רקע", def: "בחרו רקע 🌄" },
+  { key: "q_backdrop_title", group: "phone", label: "בחירת רקע", def: "בחרו רקע קרקסי 🎪" },
   { key: "q_join", group: "phone", label: "כפתור כניסה לתור", def: "נכנסים לתור ✨" },
   { key: "q_closed", group: "phone", label: "כשהתור סגור", def: "התור סגור כרגע" },
   { key: "q_skipped", group: "phone", label: "כשהתור עבר", def: "התור שלכם עבר 😕 אפשר להירשם שוב" },
@@ -79,7 +79,7 @@ export const TEXT_DEFS: TextDef[] = [
   { key: "poster_tagline", group: "poster", label: "שורה מתחת ללוגו", def: "✦ עמדת הצילום ✦" },
   { key: "poster_headline", group: "poster", label: "כותרת מעל הקוד", def: "📸 סרקו והיכנסו לתור!" },
   { key: "poster_step1", group: "poster", label: "שלב 1", def: "מכוונים את מצלמת הטלפון לקוד 📱" },
-  { key: "poster_step2", group: "poster", label: "שלב 2", def: "כותבים שם, בוחרים תמונה ורקע 🌄" },
+  { key: "poster_step2", group: "poster", label: "שלב 2", def: "כותבים שם, בוחרים תמונה ורקע קרקסי 🎪" },
   { key: "poster_step3", group: "poster", label: "שלב 3", def: "מחכים בתור (ואפשר לכתוב ברכה ל{name})" },
   { key: "poster_step4", group: "poster", label: "שלב 4", def: "כשמגיע התור, לוחצים \"צלמו!\" בטלפון" },
   { key: "poster_step5", group: "poster", label: "שלב 5", def: "התמונה נפתחת אצלכם בטלפון ✨" },
@@ -96,7 +96,7 @@ export function makeT(cfg: { texts?: Record<string, string> | null; celebrant_na
   return (key, vars) => {
     const own = cfg?.texts?.[key]?.trim();
     // built-in texts carry the circus tent; other concepts swap in their own emoji
-    const raw = own || (emoji ? (DEFS.get(key)?.def ?? key).replaceAll("🎪", emoji) : DEFS.get(key)?.def || key);
+    const raw = own || (emoji ? (DEFS.get(key)?.def ?? key).replaceAll("רקע קרקסי", "רקע").replaceAll("🎪", emoji) : DEFS.get(key)?.def || key);
     const all: Record<string, string | number> = { name: cfg?.celebrant_name || "אמה", ...vars };
     return raw.replace(/\{(\w+)\}/g, (m, v: string) => (v in all ? String(all[v]) : m));
   };
