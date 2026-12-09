@@ -3,7 +3,7 @@ import {
   isLayout, LAYOUT_OPTIONS, SCREENSAVER_OPTIONS, TEMPLATE_KEYS,
 } from "@/lib/config";
 import { isTextKey } from "@/lib/texts";
-import { checkPin, errorResponse, json, rpcError, supabaseAdmin } from "@/lib/supabaseAdmin";
+import { checkPin, errorResponse, json, rpcFailure, supabaseAdmin } from "@/lib/supabaseAdmin";
 
 export const dynamic = "force-dynamic";
 
@@ -181,7 +181,8 @@ export async function POST(req: Request) {
     const patch = sanitize(body.config as Record<string, unknown>);
     // one PIN-checked RPC applies the patch (and the optional new PIN) atomically
     const { data, error } = await sb.rpc("admin_update_config", { p_pin: body.pin, p_patch: patch, p_new_pin: newPin });
-    if (error) { const r = rpcError(error.message); return json({ error: r.error }, r.status); }
+    const fail = rpcFailure(error, data);
+    if (fail) return json({ error: fail.error }, fail.status);
     return json({ ok: true, config: data });
   } catch (e) {
     return errorResponse(e);

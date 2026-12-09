@@ -15,6 +15,7 @@ import {
   claimTurn, fetchQueueStatus, fetchTurnChoices, TURN_PICS, WrongPicture, joinQueue, leaveQueue, QUEUE_COLUMNS, QueueRow, QueueState, saveToken, updateQueue, useQueueToken,
 } from "@/lib/queue";
 import CircusLogo from "@/components/circus/CircusLogo";
+import KeyboardHint from "@/components/circus/KeyboardHint";
 import { makeT } from "@/lib/texts";
 
 const LAYOUT_ICON: Record<LayoutMode, LucideIcon> = {
@@ -94,7 +95,7 @@ export default function QueuePage() {
 
   const [state, setState] = useState<QueueState | null>(null);
   const [step, setStep] = useState<Step>("name");
-  const [name, setName] = useState("");
+  const [name, setName] = useState<string | null>(null); // null = untouched → offer the name from a missed turn
   const [layout, setLayout] = useState<LayoutMode | null>(null);
   const [backdrop, setBackdrop] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -111,6 +112,8 @@ export default function QueuePage() {
   const [choices, setChoices] = useState<number[] | null>(null); // "be at the booth" pictures for our turn
   const [wrong, setWrong] = useState(0);
   const lastStatus = useRef<string | null>(null);
+  const blessRef = useRef<HTMLTextAreaElement>(null);
+  const savingMsg = useRef(false);
 
   // our place in line: poll + refresh instantly on any queue change over Realtime
   useEffect(() => {
@@ -165,6 +168,7 @@ export default function QueuePage() {
   // live shoot progress from the booth: instruction, countdown, "2 of 4" (+ used to poke the booth on "צלמו!")
   const remoteRef = useRef<RealtimeChannel | null>(null);
   const myEntryRef = useRef<string | null>(null);
+  const myBoothRef = useRef<string | null>(null);
   useEffect(() => { myEntryRef.current = state?.entry_id ?? null; }, [state?.entry_id]);
   useEffect(() => {
     const sb = supabase();
@@ -172,7 +176,11 @@ export default function QueuePage() {
       // follow only the booth shooting *our* turn (other open booths / idle heartbeats are ignored)
       .on("broadcast", { event: EV_STATUS }, ({ payload }) => {
         const p = payload as BoothStatus;
-        if (p.entry && p.entry === myEntryRef.current) setBooth(p);
+        if (!p.entry || p.entry !== myEntryRef.current) return;
+        // second guard: stick to the first booth that reported our turn
+        if (p.booth && myBoothRef.current && p.booth !== myBoothRef.current) return;
+        if (p.booth) myBoothRef.current = p.booth;
+        setBooth(p);
       })
       .subscribe();
     remoteRef.current = ch;
@@ -241,16 +249,19 @@ export default function QueuePage() {
     ? Math.max(0, Math.ceil((new Date(state.turn_expires_at).getTime() - (now + clockSkew)) / 1000)) : null;
   const inLine = !!token && !!state && ["waiting", "active", "shooting", "done"].includes(state.status);
   const resuming = !!token && !state && !err;
+  const lostOnResume = !!token && !state && !!err; // we have a place in line but can't reach the server yet
   const shootingNow = booth?.phase === "shooting";
   const myLayout = isLayout(state?.layout_mode) ? state.layout_mode : null;
   const myBackdrop = findBackdrop(backdrops, state?.backdrop_id);
 
+  const nameValue = name ?? (state?.status === "skipped" ? state.name ?? "" : "");
+  const guestName = nameValue.trim();
   const join = async (l: LayoutMode | null, b: string | null) => {
     setBusy(true); setErr(null);
-    try { await joinQueue(name.trim(), l, b); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+    try { await joinQueue(guestName, l, b); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
   const nextFromName = () => {
-    if (!name.trim()) { setErr(t("q_name_err")); return; }
+    if (!guestName) { setErr(t("q_name_err")); return; }
     unlockAudio(); // this tap unlocks sound, so we can ring when the turn arrives
     setErr(null);
     if (layouts.length > 1) setStep("design");
@@ -275,13 +286,14 @@ export default function QueuePage() {
     setEditing(null);
   };
   const saveMsg = async () => {
-    if (!token || msg === null) return;
-    setBusy(true);
+    if (!token || msg === null || savingMsg.current) return;
+    savingMsg.current = true;
+    // saved quietly: never lock the shutter/pictures (a tap on them is what blurs the field)
     try {
       await updateQueue(token, { message: msg });
       setState((s) => (s ? { ...s, pending_message: msg.trim() || null } : s));
       setMsgSaved(true); setMsg(null);
-    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+    } catch (e) { setErr((e as Error).message); } finally { savingMsg.current = false; }
   };
   const shoot = async (choice?: number) => {
     if (!token) return;
@@ -311,13 +323,18 @@ export default function QueuePage() {
   const blessingBox = config && (
             <div className="on-banner space-y-2 rounded-3xl p-3 text-right" style={{ background: "var(--banner)", border: "1px solid color-mix(in srgb, var(--accent) 35%, transparent)" }}>
               <p className="flex items-center gap-1.5 text-sm font-bold" style={{ color: "var(--ink)" }}><PenLine className="size-4" /> {t("q_blessing_title")}</p>
-              <textarea lang="he" dir="rtl" inputMode="text" aria-label={`ברכה ל${config.celebrant_name}`} value={blessingValue} onChange={(e) => { setMsg(e.target.value.slice(0, 280)); setMsgSaved(false); }} rows={2}
+              <textarea ref={blessRef} lang="he" dir="rtl" inputMode="text" enterKeyHint="done" autoComplete="off" aria-label={`ברכה ל${config.celebrant_name}`}
+                value={blessingValue} maxLength={280} rows={2}
+                // no slicing/normalising here: rewriting the value mid-word breaks Android IME composition
+                onChange={(e) => { setMsg(e.target.value); setMsgSaved(false); }}
+                onBlur={() => { if (msg !== null) saveMsg(); }}
                 placeholder={myLayout === "polaroid" ? t("q_blessing_ph_polaroid") : t("q_blessing_ph")}
                 className="w-full resize-none rounded-2xl border-2 bg-white p-3 text-lg leading-snug text-slate-800 outline-none"
                 style={{ borderColor: "var(--accent)", fontFamily: `"${config.blessing_font}", cursive` }} />
+              <KeyboardHint target={blessRef} />
               <div className="flex items-center justify-between">
-                <span className="text-sm font-semibold" style={{ color: "var(--ink)" }}>{msgSaved ? "נשמר ✓" : msg !== null ? "לא נשמר עדיין" : ""}</span>
-                {msg !== null && <button onClick={saveMsg} disabled={busy} className="btn btn-accent min-h-11 px-6 text-base">שמירה</button>}
+                <span role="status" className="text-sm font-semibold" style={{ color: "var(--ink)" }}>{msgSaved ? "נשמר ✓ היא תופיע עם התמונה" : msg !== null ? "לא נשמר עדיין" : ""}</span>
+                {msg !== null && <button onClick={saveMsg} className="btn btn-accent min-h-11 px-6 text-base">שמירה</button>}
               </div>
             </div>
   );
@@ -338,9 +355,16 @@ export default function QueuePage() {
 
       <div className="flex flex-1 flex-col items-center justify-center gap-6 px-5 py-4">
         {resuming && <Loader2 className="size-10 animate-spin" />}
+        {lostOnResume && (
+          <div role="alert" className="glass animate-rise w-full max-w-sm space-y-2 rounded-3xl p-6 text-center">
+            <Loader2 className="mx-auto size-8 animate-spin" />
+            <p className="text-xl font-black">אין חיבור כרגע</p>
+            <p className="text-sm font-semibold" style={{ color: "var(--ink)" }}>המקום שלכם בתור שמור. מנסים להתחבר שוב…</p>
+          </div>
+        )}
 
         {/* ---------- registration: name → design → backdrop ---------- */}
-        {!inLine && !resuming && (
+        {!inLine && !resuming && !lostOnResume && (
           !config.queue_enabled ? (
             <div className="glass animate-rise w-full max-w-sm rounded-3xl p-6 text-center">
               <p className="text-2xl font-black">{t("q_closed")}</p>
@@ -364,7 +388,7 @@ export default function QueuePage() {
                     <p className="text-2xl font-black">{t("q_title")}</p>
                     <p className="mt-1 text-sm font-semibold" style={{ color: "var(--ink)" }}>{t("q_sub")}</p>
                   </div>
-                  <input value={name} onChange={(e) => { setName(e.target.value.slice(0, 40)); setErr(null); }} autoComplete="given-name" enterKeyHint="next"
+                  <input value={nameValue} maxLength={40} onChange={(e) => { setName(e.target.value); setErr(null); }} autoComplete="given-name" enterKeyHint="next"
                     aria-label={t("q_name_ph")} placeholder={t("q_name_ph")}
                     className="w-full rounded-2xl border-2 bg-white px-4 py-4 text-center text-xl text-slate-800 outline-none"
                     style={{ borderColor: "var(--accent)" }} />
@@ -438,6 +462,8 @@ export default function QueuePage() {
 
             {blessingBox}
 
+            {err && <p role="alert" className="glass rounded-2xl px-4 py-2 text-sm font-bold text-rose-700">{err}</p>}
+
             <button onClick={leave} disabled={busy} className="mx-auto flex min-h-11 items-center gap-1.5 px-4 text-sm font-semibold opacity-85">
               <LogOut className="size-4" /> {t("q_leave")}
             </button>
@@ -486,7 +512,7 @@ export default function QueuePage() {
             <p className="text-sm font-semibold" style={{ color: "var(--ink)" }}>
               {myLayout ? layoutLabel(myLayout) : ""}{myBackdrop ? ` · ${myBackdrop.name}` : ""}
             </p>
-            {showBless ? <div className="w-full">{blessingBox}</div> : (
+            {showBless || msg !== null ? <div className="w-full">{blessingBox}</div> : (
               <button onClick={() => setShowBless(true)} className="flex min-h-11 items-center gap-1.5 px-4 text-base font-bold underline" style={{ color: "var(--ink)" }}>
                 <PenLine className="size-4" /> {state.pending_message ? "עריכת הברכה" : "✍️ רוצים לכתוב ברכה קודם?"}
               </button>

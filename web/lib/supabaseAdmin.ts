@@ -19,6 +19,17 @@ export function rpcError(message: string): { error: string; status: number } {
   return { error: message, status: 400 };
 }
 
+/**
+ * The admin RPCs answer a wrong / locked PIN with {"error": "bad_pin" | "pin_locked"} instead of raising
+ * (a raise would roll back the wrong-PIN counter). Returns the mapped error, or null when the call succeeded.
+ */
+export function rpcFailure(error: { message: string } | null, data: unknown): { error: string; status: number } | null {
+  if (error) return rpcError(error.message);
+  if (data && typeof data === "object" && !Array.isArray(data) && typeof (data as { error?: unknown }).error === "string")
+    return rpcError((data as { error: string }).error);
+  return null;
+}
+
 export function supabaseAdmin(): SupabaseClient {
   if (typeof window !== "undefined") throw new Error("supabaseAdmin זמין רק בצד השרת");
   if (!admin) {

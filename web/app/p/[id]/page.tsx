@@ -1,9 +1,10 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { BookOpen, Check, Download, Loader2, PenLine, Share2 } from "lucide-react";
 import CompositionCanvas from "@/components/CompositionCanvas";
+import KeyboardHint from "@/components/circus/KeyboardHint";
 import { displayImage, PhotoSession, resolveLayout, SESSION_COLUMNS } from "@/lib/config";
 import { makeT } from "@/lib/texts";
 import { useBoothConfig, useThemeVars } from "@/lib/hooks";
@@ -31,6 +32,18 @@ export default function GuestPage() {
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [previewText, setPreviewText] = useState("");
+  const areaRef = useRef<HTMLTextAreaElement>(null);
+
+  // The polaroid preview redraws a full-resolution canvas. Doing that on every keystroke blocked the main
+  // thread on mid-range Androids (laggy / dropped IME input) — so it follows the text after a short pause.
+  useEffect(() => {
+    const h = setTimeout(() => setPreviewText(text), 250);
+    return () => clearTimeout(h);
+  }, [text]);
+
+  // sessionTemplate() builds a new object each call; memoise it so typing doesn't trigger canvas redraws
+  const template = useMemo(() => (s && config ? sessionTemplate(s, config) ?? resolveLayout(config, "polaroid") : null), [s, config]);
 
   useEffect(() => {
     if (!id) return;
@@ -77,14 +90,13 @@ export default function GuestPage() {
       <Link href="/album" className="btn btn-accent min-h-14 px-8 text-lg"><BookOpen className="size-5" /> לכל האלבום</Link>
     </main>
   );
-  if (!s || !config) return (
+  if (!s || !config || !template) return (
     <main className="event-theme event-glow flex min-h-dvh flex-col items-center justify-center gap-4">
       <Loader2 className="size-10 animate-spin" style={{ color: "var(--accent)" }} />
       <p className="font-bold" style={{ color: "var(--ink)" }}>מביאים את התמונה…</p>
     </main>
   );
 
-  const template = sessionTemplate(s, config) ?? resolveLayout(config, "polaroid");
   const mainImage = displayImage(s)!;
   const hasGif = !!s.gif_url;
   const hasRaw = s.raw_photo_urls.length > 1;
@@ -148,7 +160,7 @@ export default function GuestPage() {
             ))}
           </div>
         ) : livePreview ? (
-          <CompositionCanvas config={template} photos={shots} blessing={text || " "} className="!rounded-3xl !shadow-2xl" />
+          <CompositionCanvas config={template} photos={shots} blessing={previewText || " "} className="!rounded-3xl !shadow-2xl" />
         ) : (
           // eslint-disable-next-line @next/next/no-img-element
           <img key={current} src={current} alt="התמונה שלכם" className="animate-reveal w-full rounded-3xl shadow-[0_24px_60px_-20px_rgb(0_0_0/.45)] ring-1 ring-black/5" />
@@ -171,10 +183,11 @@ export default function GuestPage() {
         {editing ? (
           <div className="on-banner animate-rise space-y-3 rounded-3xl p-4 shadow-lg" style={{ background: "var(--banner)", boxShadow: "0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent), 0 14px 34px -16px rgb(0 0 0 / .35)" }}>
             <p className="text-lg font-black" style={{ color: "var(--ink)" }}>{polaroid ? "✍️ כתבו ברכה, והיא תיכתב על הפולארויד" : "💌 כתבו ברכה, והיא תופיע לצד התמונה בספר האלבום"}</p>
-            <textarea lang="he" dir="rtl" inputMode="text" aria-label="הברכה" value={text} autoFocus rows={3} maxLength={polaroid ? MAX_BLESSING : 280} onChange={(e) => setText(e.target.value)}
+            <textarea ref={areaRef} lang="he" dir="rtl" inputMode="text" enterKeyHint="done" autoComplete="off" aria-label="הברכה" value={text} autoFocus rows={3} maxLength={polaroid ? MAX_BLESSING : 280} onChange={(e) => setText(e.target.value)}
               placeholder={polaroid ? `מזל טוב ${config.celebrant_name}! 💕` : "כתבו כאן את הברכה…"}
               className="w-full resize-none rounded-2xl border-2 bg-white p-3 text-2xl leading-snug text-slate-800 outline-none transition focus:shadow-[0_0_0_4px_color-mix(in_srgb,var(--accent)_30%,transparent)]"
               style={{ borderColor: "var(--accent)", fontFamily: blessingFont }} />
+            <KeyboardHint target={areaRef} />
             <div className="flex items-center justify-between text-xs" style={{ color: "var(--ink)", opacity: .7 }}>
               <span>{polaroid && !shots && !err ? "טוען תצוגה מקדימה…" : ""}</span>
               <span className="tabular-nums" dir="ltr">{text.length}/{polaroid ? MAX_BLESSING : 280}</span>
@@ -193,7 +206,7 @@ export default function GuestPage() {
             {done && (
               <p className="animate-pop flex items-center justify-center gap-2 font-bold" style={{ color: "var(--ink)" }}><Check className="size-5" /> {polaroid ? "הברכה הוצמדה לפולארויד 💖" : "הברכה נשמרה באלבום 💖"}</p>
             )}
-            {s.guest_message && !s.blessing_image_url ? (
+            {s.guest_message && !polaroid ? ( // on a polaroid the blessing is already written on the photo itself
               <figure className="relative rounded-2xl bg-white/70 px-5 pb-4 pt-6 text-center">
                 <span aria-hidden className="absolute right-3 top-0 text-5xl leading-none" style={{ color: "var(--accent)" }}>”</span>
                 <blockquote className="text-2xl leading-snug text-slate-700" style={{ fontFamily: blessingFont }}>{s.guest_message}</blockquote>

@@ -64,6 +64,7 @@ const HEBREW_ERRORS: Record<string, string> = {
   queue_full: "התור מלא כרגע, נסו שוב בעוד כמה דקות",
   not_your_turn: "זה עוד לא התור שלך",
   name_required: "כתבו שם כדי שיראו מי בתור",
+  too_many_misses: "יותר מדי ניסיונות שגויים — התור עבר לבא בתור. אפשר להצטרף שוב 🙏",
 };
 function hebrew(e: { message?: string } | null): string {
   const m = e?.message ?? "";
@@ -112,6 +113,7 @@ export async function claimTurn(token: string, layout?: LayoutMode, choice?: num
   if (error || !data) throw new Error(hebrew(error));
   const w = data as { error?: string; reshuffled?: boolean };
   if (w.error === "wrong_code") throw new WrongPicture(!!w.reshuffled);
+  if (w.error) throw new Error(hebrew({ message: w.error })); // too_many_misses: the turn was forfeited
   const d = data as { entry_id: string; layout: string };
   return { entry_id: d.entry_id, layout: isLayout(d.layout) ? d.layout : "collage_2x2" };
 }
@@ -132,7 +134,10 @@ export async function fetchTurnCode(entryId: string): Promise<number | null> {
 /** Booth: take this turn exclusively (false = another open booth already took it). */
 export async function lockTurn(entryId: string, boothId: string): Promise<boolean> {
   const { data, error } = await supabase().rpc("queue_lock_booth", { p_entry: entryId, p_booth: boothId });
-  if (error) return error.code === "PGRST202" || error.code === "42883"; // older database: no lock, behave as before
+  if (error) {
+    if (error.code === "PGRST202" || error.code === "42883") return true; // older database: no lock, behave as before
+    throw new Error(error.message); // network hiccup: the caller retries on the next refresh
+  }
   return data === true;
 }
 

@@ -694,38 +694,66 @@ create index if not exists booth_queue_session_idx on public.booth_queue (sessio
 -- ---------------------------------------------------------------------
 grant execute on function public.admin_check_pin(text) to anon, authenticated;
 
-create or replace function public.admin_require_pin(p_pin text) returns void
+-- IMPORTANT: a wrong PIN must NOT raise. PostgREST runs each RPC in one transaction, so an
+-- exception would roll back admin_check_pin's failed-attempt counter and allow unlimited guessing
+-- straight against these RPCs with the public key. Instead they return {"error":"bad_pin"|"pin_locked"}
+-- (the transaction commits, the counter sticks). Errors after a correct PIN may still raise.
+-- older helper (raised exceptions, which rolled back the wrong-PIN counter): kept but unreachable
+do $$ begin
+  revoke all on function public.admin_require_pin(text) from public, anon, authenticated;
+exception when undefined_function then null; end $$;
+create or replace function public.admin_pin_error(p_pin text) returns json
 language plpgsql security definer set search_path = '' as $$
 declare v text := public.admin_check_pin(p_pin);
 begin
-  if v = 'locked' then raise exception 'pin_locked' using errcode = 'P0001'; end if;
-  if v <> 'ok' then raise exception 'bad_pin' using errcode = 'P0001'; end if;
+  if v = 'ok' then return null; end if;
+  return json_build_object('error', case when v = 'locked' then 'pin_locked' else 'bad_pin' end);
 end $$;
 
--- patch = already-sanitised fields from /api/admin/config; only existing columns (not id/updated_at)
+-- patch = sanitised fields from /api/admin/config; only existing columns (not id/updated_at).
+-- One UPDATE for the whole patch (one Realtime event, constraints checked on the final row).
+-- Result: the new config row, or {"error": ...}.
 create or replace function public.admin_update_config(p_pin text, p_patch jsonb, p_new_pin text default null)
 returns json language plpgsql security definer set search_path = '' as $$
-declare k text;
+declare v_err json; v_set text;
 begin
-  perform public.admin_require_pin(p_pin);
-  for k in select jsonb_object_keys(coalesce(p_patch, '{}'::jsonb)) loop
-    if k in ('id', 'updated_at') then continue; end if;
-    if not exists (select 1 from pg_attribute a where a.attrelid = 'public.booth_config'::regclass
-                    and a.attname = k and a.attnum > 0 and not a.attisdropped) then continue; end if;
-    execute format('update public.booth_config c set %1$I = (jsonb_populate_record(c, $1)).%1$I where c.id = 1', k)
+  v_err := public.admin_pin_error(p_pin);
+  if v_err is not null then return v_err; end if;
+  if p_patch is not null and jsonb_typeof(p_patch) <> 'object' then
+    raise exception 'bad_patch' using errcode = 'P0001';
+  end if;
+  if p_new_pin is not null and p_new_pin !~ '^\d{4,12}$' then
+    raise exception 'bad_new_pin' using errcode = 'P0001';
+  end if;
+  select string_agg(format('%1$I = r.%1$I', a.attname), ', ' order by a.attnum) into v_set
+    from pg_attribute a
+   where a.attrelid = 'public.booth_config'::regclass and a.attnum > 0 and not a.attisdropped
+     and a.attname not in ('id', 'updated_at') and coalesce(p_patch, '{}'::jsonb) ? a.attname;
+  if v_set is not null then
+    execute format('update public.booth_config c set %s from jsonb_populate_record(null::public.booth_config, $1) r where c.id = 1', v_set)
       using p_patch;
-  end loop;
+  end if;
   if p_new_pin is not null then
-    if p_new_pin !~ '^\d{4,12}$' then raise exception 'bad_new_pin' using errcode = 'P0001'; end if;
     update public.booth_secrets set admin_pin = p_new_pin where id = 1;
   end if;
   return (select row_to_json(c) from public.booth_config c where c.id = 1);
 end $$;
 
-create or replace function public.admin_queue_action(p_pin text, p_action text) returns void
+-- the return type changed (void → json): drop the older versions first
+-- v1 (returned void, raised on a bad PIN → lockout counter rolled back): no longer reachable.
+do $$ begin
+  revoke all on function public.admin_queue_action(text, text)   from public, anon, authenticated;
+exception when undefined_function then null; end $$;
+do $$ begin
+  revoke all on function public.admin_delete_session(text, text) from public, anon, authenticated;
+exception when undefined_function then null; end $$;
+
+create or replace function public.admin_queue_do(p_pin text, p_action text) returns json
 language plpgsql security definer set search_path = '' as $$
+declare v_err json;
 begin
-  perform public.admin_require_pin(p_pin);
+  v_err := public.admin_pin_error(p_pin);
+  if v_err is not null then return v_err; end if;
   if p_action = 'skip' then
     update public.booth_queue set status = 'skipped', finished_at = now() where status in ('active','shooting');
   elsif p_action = 'clear' then
@@ -734,23 +762,27 @@ begin
     raise exception 'bad_action' using errcode = 'P0001';
   end if;
   perform public.queue_tick();
+  return json_build_object('ok', true);
 end $$;
 
--- removes the photo from the album (its files stay in Storage; harmless)
-create or replace function public.admin_delete_session(p_pin text, p_id text) returns void
+-- removes the photo from the album (its files stay in Storage unless the server has the service key)
+create or replace function public.admin_session_delete(p_pin text, p_id text) returns json
 language plpgsql security definer set search_path = '' as $$
+declare v_err json;
 begin
-  perform public.admin_require_pin(p_pin);
+  v_err := public.admin_pin_error(p_pin);
+  if v_err is not null then return v_err; end if;
   delete from public.photo_sessions where id = p_id;
+  return json_build_object('ok', true);
 end $$;
 
-revoke all on function public.admin_require_pin(text) from public, anon, authenticated;
+revoke all on function public.admin_pin_error(text)                  from public, anon, authenticated;
 revoke all on function public.admin_update_config(text, jsonb, text) from public;
-revoke all on function public.admin_queue_action(text, text)         from public;
-revoke all on function public.admin_delete_session(text, text)       from public;
+revoke all on function public.admin_queue_do(text, text)             from public;
+revoke all on function public.admin_session_delete(text, text)       from public;
 grant execute on function public.admin_update_config(text, jsonb, text) to anon, authenticated;
-grant execute on function public.admin_queue_action(text, text)         to anon, authenticated;
-grant execute on function public.admin_delete_session(text, text)       to anon, authenticated;
+grant execute on function public.admin_queue_do(text, text)             to anon, authenticated;
+grant execute on function public.admin_session_delete(text, text)       to anon, authenticated;
 
 -- admin image uploads (frames, album covers, green-screen backdrops) with the public key
 drop policy if exists "admin uploads design images" on storage.objects;
@@ -805,8 +837,11 @@ grant execute on function public.queue_lock_booth(uuid, text) to anon, authentic
 
 -- ---------------------------------------------------------------------
 -- 15. "Be at the booth" check: when a turn starts the tablet shows a picture (turn_code 0..7);
---     the phone offers 4 pictures and the shutter only works with the right one. 3 misses → new
---     picture (defeats guessing). Verified here, not in the browser. Toggle: proximity_check.
+--     the phone offers 4 pictures and the shutter only works with the right one. Every miss → a new
+--     picture (no eliminating 3 of 4); the 3rd miss of a turn forfeits it (status 'skipped'), so blind
+--     guessing from afar fails ~42% of the time and costs the turn. Verified here, not in the browser.
+--     Toggle: proximity_check. Accepted risk: queue_turn_code is callable by anyone who knows the
+--     (public) entry id, so a guest with dev tools can still read the picture.
 -- ---------------------------------------------------------------------
 alter table public.booth_config add column if not exists proximity_check boolean not null default true;
 alter table public.booth_queue  add column if not exists turn_code   smallint;
@@ -858,14 +893,21 @@ begin
     raise exception 'not_your_turn' using errcode = 'P0001';
   end if;
   select coalesce(proximity_check, true), enabled_layouts into v_check, v_layouts from public.booth_config where id = 1;
-  if v_check and e.turn_code is not null and (p_choice is null or p_choice <> e.turn_code) then
-    -- a wrong picture is recorded (no exception, so the counter is kept); 3 misses → a new picture
+  if v_check and e.turn_code is not null and p_choice is null then
+    -- the phone did not send a picture (its choices failed to load): no penalty, ask it to reload them
+    return json_build_object('error', 'wrong_code', 'reshuffled', true);
+  end if;
+  if v_check and e.turn_code is not null and p_choice <> e.turn_code then
+    -- a miss is recorded (no exception, so the counter is kept): new picture every time; 3rd miss → turn lost
     if e.code_misses + 1 >= 3 then
-      update public.booth_queue set turn_code = (e.turn_code + 1 + floor(random() * 7)::int) % 8, code_misses = 0 where id = e.id;
-      return json_build_object('error', 'wrong_code', 'reshuffled', true);
+      update public.booth_queue set status = 'skipped', finished_at = now(), code_misses = e.code_misses + 1 where id = e.id;
+      perform public.queue_tick();
+      return json_build_object('error', 'too_many_misses', 'reshuffled', false);
     end if;
-    update public.booth_queue set code_misses = e.code_misses + 1 where id = e.id;
-    return json_build_object('error', 'wrong_code', 'reshuffled', false);
+    update public.booth_queue
+       set turn_code = (e.turn_code + 1 + floor(random() * 7)::int) % 8, code_misses = e.code_misses + 1
+     where id = e.id;
+    return json_build_object('error', 'wrong_code', 'reshuffled', true);
   end if;
   v_layout := case when p_layout is not null and v_layouts ? p_layout then p_layout
                    when e.layout_mode is not null and v_layouts ? e.layout_mode then e.layout_mode

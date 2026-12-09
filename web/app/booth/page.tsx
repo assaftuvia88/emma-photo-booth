@@ -93,6 +93,7 @@ export default function BoothPage() {
   const captureKeyer = useRef<ChromaKeyer | null>(null);
   const stageRef = useRef<"instruction" | "countdown">("instruction");
   const queueReloadRef = useRef<(() => void) | null>(null);   // re-reads the queue (used by the phone's poke)
+  const queueTurnRef = useRef(false);                          // queue mode and a guest holds the turn
 
   // Mirror the latest committed state into refs for the async session loop and the window/Broadcast handlers.
   // Done in a layout effect (right after commit, before any later event) instead of during render.
@@ -128,7 +129,11 @@ export default function BoothPage() {
         audio: false,
       });
       streamRef.current = stream;
-      stream.getVideoTracks()[0]?.addEventListener("ended", () => aliveRef.current && startCamera());
+      // only the visible page takes the camera back: two open booth pages (Safari tab + Home Screen app, split view)
+      // would otherwise steal it from each other forever; the visibilitychange handler revives it on return
+      stream.getVideoTracks()[0]?.addEventListener("ended", () => {
+        if (aliveRef.current && streamRef.current === stream && document.visibilityState === "visible") startCamera();
+      });
       const v = videoRef.current;
       if (v) { v.srcObject = stream; await v.play().catch(() => {}); }
       return true;
@@ -181,20 +186,29 @@ export default function BoothPage() {
       let h = Math.max(window.innerHeight, window.visualViewport?.height ?? 0, document.documentElement.clientHeight);
       // Home Screen app / fullscreen on iPad: the screen itself is the real limit (iOS reports screen.* in portrait)
       const standalone = window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone;
-      if (standalone || document.fullscreenElement) {
+      const fs = document.fullscreenElement ?? (document as Document & { webkitFullscreenElement?: Element | null }).webkitFullscreenElement;
+      if (standalone || fs) {
         const landscape = window.innerWidth > window.innerHeight;
         h = Math.max(h, landscape ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height));
       }
-      el.style.height = `${Math.round(h)}px`;
+      // "important": globals.css gives :fullscreen `height: 100vh !important` (in @layer base), and iPadOS keeps
+      // 100vh at the pre-fullscreen height → the bottom strip. Only an inline !important beats a layered !important.
+      el.style.setProperty("height", `${Math.round(h)}px`, "important");
     };
-    const later = () => { fit(); setTimeout(fit, 150); setTimeout(fit, 600); };
+    // iPadOS reports the new size late after rotation / fullscreen / returning to the Home Screen app
+    const later = () => { fit(); setTimeout(fit, 150); setTimeout(fit, 600); setTimeout(fit, 1200); };
+    const onVis = () => document.visibilityState === "visible" && later();
     fit();
     window.addEventListener("resize", later);
     window.visualViewport?.addEventListener("resize", later);
     document.addEventListener("fullscreenchange", later);
     document.addEventListener("webkitfullscreenchange", later);
     window.addEventListener("orientationchange", later);
+    document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("pageshow", later);
     return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("pageshow", later);
       window.removeEventListener("resize", later);
       window.visualViewport?.removeEventListener("resize", later);
       document.removeEventListener("fullscreenchange", later);
@@ -432,6 +446,7 @@ export default function BoothPage() {
     if (pendingRef.current) return;
     setResult((r) => { if (r) URL.revokeObjectURL(r.localUrl); return null; });
     setThumbs([]);
+    setRunEntry(null); // stop announcing the finished turn in the status heartbeat
     setPhase("ready");
   }, []);
 
@@ -443,6 +458,7 @@ export default function BoothPage() {
     if (!TRIGGER_KEYS.has(e.key) || e.repeat) return;
     e.preventDefault();
     if (phaseRef.current === "setup") { activate(); return; }
+    if (queueTurnRef.current) return; // queue mode: a guest holds the turn, only their phone starts it
     const count = configRef.current?.enabled_layouts.length ?? 1;
     if (count > 1) {
       // several designs: the next guest should pick first
@@ -459,7 +475,10 @@ export default function BoothPage() {
   }, []);
 
   // ---------- trigger: /remote via Supabase Realtime Broadcast ----------
-  const onRemoteTrigger = useEffectEvent((layout: LayoutMode | undefined) => { runSession(layout); });
+  const onRemoteTrigger = useEffectEvent((layout: LayoutMode | undefined) => {
+    if (queueTurnRef.current) return; // never start a second session over a guest's queue turn
+    runSession(layout);
+  });
   useEffect(() => {
     const sb = supabase();
     const ch = sb.channel(REMOTE_CHANNEL, { config: { broadcast: { self: false } } })
@@ -481,13 +500,16 @@ export default function BoothPage() {
   const [queueWaiting, setQueueWaiting] = useState(0);
   const [turnCode, setTurnCode] = useState<number | null>(null); // picture the guest must pick on the phone
   const [clock, setClock] = useState(0);
+  useLayoutEffect(() => { queueTurnRef.current = queueOn && !!queueActive; });
   const handledRef = useRef(new Set<string>());
   const onQueueShoot = useEffectEvent(async (row: QueueRow) => {
     if (handledRef.current.has(row.id)) return;
     handledRef.current.add(row.id);
     if (busyRef.current) { handledRef.current.delete(row.id); return; } // finish the current guest first
     // only one open booth may shoot a turn (e.g. a Safari tab + the Home Screen app both open)
-    if (!(await lockTurn(row.id, boothId))) return;
+    let mine: boolean;
+    try { mine = await lockTurn(row.id, boothId); } catch { handledRef.current.delete(row.id); return; } // retry next refresh
+    if (!mine) return;
     // the guest's blessing draft is private: readable only while their own turn is shooting
     const message = row.pending_message ?? await fetchShootingMessage(row.id);
     const started = await runSession(row.layout_mode ?? undefined, row.id, { backdropId: row.backdrop_id, message });
@@ -620,7 +642,9 @@ export default function BoothPage() {
   }, [phase, shotIdx, config, result?.id, choice, count, prompt, runEntry]);
 
   // ---------- render ----------
-  if (error) return <div className="flex min-h-dvh items-center justify-center p-10 text-center text-rose-600">שגיאת חיבור: {error}</div>;
+  // only before the first config: a transient reload error (reconnect / visibility / online) must not unmount
+  // the live <video> mid-session — that blanked the camera and failed the shot
+  if (error && !config) return <div className="flex min-h-dvh items-center justify-center p-10 text-center text-rose-600">שגיאת חיבור: {error}</div>;
   if (!config) return <div className="event-theme flex min-h-dvh items-center justify-center"><Loader2 className="size-10 animate-spin" /></div>;
 
   const activeLayout = (phase === "shooting" || phase === "processing") && runLayout ? runLayout : selected;
