@@ -1,3 +1,4 @@
+import { THEMES, type ThemeId } from "./themes";
 /**
  * Every guest-facing text, editable in /admin → "טקסטים". booth_config.texts holds only overrides;
  * an empty override falls back to the default. Placeholders: {name} = the celebrant, plus the
@@ -39,7 +40,7 @@ export const TEXT_DEFS: TextDef[] = [
   { key: "q_name_err", group: "phone", label: "כששוכחים שם", def: "כתבו שם כדי שיראו מי בתור" },
   { key: "q_continue", group: "phone", label: "כפתור המשך", def: "המשך" },
   { key: "q_design_title", group: "phone", label: "בחירת סוג תמונה", def: "איזה סוג תמונה?" },
-  { key: "q_backdrop_title", group: "phone", label: "בחירת רקע", def: "בחרו רקע קרקסי 🎪" },
+  { key: "q_backdrop_title", group: "phone", label: "בחירת רקע", def: "בחרו רקע 🌄" },
   { key: "q_join", group: "phone", label: "כפתור כניסה לתור", def: "נכנסים לתור ✨" },
   { key: "q_closed", group: "phone", label: "כשהתור סגור", def: "התור סגור כרגע" },
   { key: "q_skipped", group: "phone", label: "כשהתור עבר", def: "התור שלכם עבר 😕 אפשר להירשם שוב" },
@@ -78,7 +79,7 @@ export const TEXT_DEFS: TextDef[] = [
   { key: "poster_tagline", group: "poster", label: "שורה מתחת ללוגו", def: "✦ עמדת הצילום ✦" },
   { key: "poster_headline", group: "poster", label: "כותרת מעל הקוד", def: "📸 סרקו והיכנסו לתור!" },
   { key: "poster_step1", group: "poster", label: "שלב 1", def: "מכוונים את מצלמת הטלפון לקוד 📱" },
-  { key: "poster_step2", group: "poster", label: "שלב 2", def: "כותבים שם, בוחרים תמונה ורקע קרקסי 🎪" },
+  { key: "poster_step2", group: "poster", label: "שלב 2", def: "כותבים שם, בוחרים תמונה ורקע 🌄" },
   { key: "poster_step3", group: "poster", label: "שלב 3", def: "מחכים בתור (ואפשר לכתוב ברכה ל{name})" },
   { key: "poster_step4", group: "poster", label: "שלב 4", def: "כשמגיע התור, לוחצים \"צלמו!\" בטלפון" },
   { key: "poster_step5", group: "poster", label: "שלב 5", def: "התמונה נפתחת אצלכם בטלפון ✨" },
@@ -90,9 +91,12 @@ export const isTextKey = (k: string) => DEFS.has(k);
 export type T = (key: string, vars?: Record<string, string | number>) => string;
 
 /** Text lookup for a config: override (if non-empty) → default, then {placeholders}. */
-export function makeT(cfg: { texts?: Record<string, string> | null; celebrant_name?: string } | null | undefined): T {
+export function makeT(cfg: { texts?: Record<string, string> | null; celebrant_name?: string; theme?: ThemeId } | null | undefined): T {
+  const emoji = cfg?.theme && cfg.theme !== "circus" ? THEMES[cfg.theme]?.emoji : null;
   return (key, vars) => {
-    const raw = cfg?.texts?.[key]?.trim() || DEFS.get(key)?.def || key;
+    const own = cfg?.texts?.[key]?.trim();
+    // built-in texts carry the circus tent; other concepts swap in their own emoji
+    const raw = own || (emoji ? (DEFS.get(key)?.def ?? key).replaceAll("🎪", emoji) : DEFS.get(key)?.def || key);
     const all: Record<string, string | number> = { name: cfg?.celebrant_name || "אמה", ...vars };
     return raw.replace(/\{(\w+)\}/g, (m, v: string) => (v in all ? String(all[v]) : m));
   };

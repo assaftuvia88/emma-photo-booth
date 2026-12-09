@@ -1,11 +1,12 @@
+import type { ThemeId } from "./themes";
 export type LayoutMode = "single" | "polaroid" | "strip_3" | "collage_2x2";
 export type AspectRatio = "3:2" | "2:3" | "4:5" | "1:1" | "9:16";
-export type FrameStyle = "none" | "clean_border" | "double_gold" | "confetti" | "custom_png" | "marquee" | "stars" | "stripes" | "film";
+export type FrameStyle = "none" | "clean_border" | "double_gold" | "confetti" | "custom_png" | "marquee" | "stars" | "stripes" | "film" | "sparkles" | "leaves" | "planets" | "bubbles";
 /** the cut of each photo (lib/shapes.ts) */
 export type PhotoShape = "rect" | "arch" | "oval" | "heart" | "scallop" | "stamp" | "ticket";
 /** decorative card behind the polaroid blessing (lib/shapes.ts) */
 export type BlessingFrame = "none" | "ticket" | "scallop" | "ribbon" | "gold" | "hearts" | "stars";
-export type FontFamily = "Heebo" | "Rubik" | "Varela Round" | "Secular One";
+export type FontFamily = "Heebo" | "Rubik" | "Varela Round" | "Secular One" | "Suez One" | "Karantina" | "Frank Ruhl Libre";
 
 export interface BoothConfig {
   id: number;
@@ -40,6 +41,8 @@ export interface BoothConfig {
   guest_restyle: boolean;
   /** Stamp the uploaded logo on every photo (in proportion to the design). */
   logo_on_photo: boolean;
+  /** Event concept (lib/themes.ts): drives album stickers and the themed screensaver. */
+  theme: ThemeId;
   /** tablet idle screen look, and the line under the logo on it */
   screensaver_style: ScreensaverStyle;
   screensaver_tagline: string;
@@ -131,13 +134,17 @@ export interface PhotoSession {
 
 export type GuestStyle = Partial<Pick<BoothConfig, "frame_style" | "photo_shape" | "blessing_frame">>;
 
-export type ScreensaverStyle = "circus" | "balloons" | "night" | "slideshow" | "minimal";
+export type ScreensaverStyle = "circus" | "balloons" | "night" | "slideshow" | "minimal" | "princess" | "jungle" | "space" | "ocean";
 export const SCREENSAVER_OPTIONS: { value: ScreensaverStyle; label: string; hint: string }[] = [
   { value: "circus", label: "🎪 קרקס", hint: "אוהל מסתובב, זרקורים ונורות" },
   { value: "balloons", label: "🎈 בלונים", hint: "בלונים עולים וקונפטי בצבעי פסטל" },
   { value: "night", label: "⭐ לילה זוהר", hint: "שמיים עם כוכבים מנצנצים וירח" },
   { value: "slideshow", label: "🖼️ מצגת תמונות", hint: "התמונות האחרונות מהמסיבה מתחלפות (קרקס עד שיש תמונות)" },
   { value: "minimal", label: "✨ פשוט ונקי", hint: "לוגו ושם על צבעי האירוע" },
+  { value: "princess", label: "👑 נסיכות", hint: "טירה ורודה, נצנצים וכתרים מרחפים" },
+  { value: "jungle", label: "🦁 ג׳ונגל", hint: "עלים נושרים וחיות מציצות" },
+  { value: "space", label: "🚀 חלל", hint: "כוכבים, כוכבי לכת וחללית חולפת" },
+  { value: "ocean", label: "🧜‍♀️ ים", hint: "בועות עולות ודגים שוחים" },
 ];
 
 export const SESSION_COLUMNS =
@@ -210,6 +217,7 @@ export const DEFAULT_CONFIG: BoothConfig = {
   proximity_check: true,
   guest_restyle: false,
   logo_on_photo: true,
+  theme: "circus",
   screensaver_style: "circus",
   screensaver_tagline: "✦ ברוכים הבאים לקרקס ✦",
   texts: {},
@@ -292,18 +300,22 @@ export const FRAME_OPTIONS: { value: FrameStyle; label: string }[] = [
   { value: "stars", label: "כוכבי זהב" },
   { value: "stripes", label: "פסי קרקס" },
   { value: "film", label: "סרט צילום" },
+  { value: "sparkles", label: "👑 נצנצי נסיכות" },
+  { value: "leaves", label: "🌿 עלי ג׳ונגל" },
+  { value: "planets", label: "🪐 כוכבי לכת" },
+  { value: "bubbles", label: "🫧 בועות ים" },
   { value: "custom_png", label: "PNG מותאם" },
 ];
 
-export const FONT_OPTIONS: FontFamily[] = ["Heebo", "Rubik", "Varela Round", "Secular One"];
+export const FONT_OPTIONS: FontFamily[] = ["Heebo", "Rubik", "Varela Round", "Secular One", "Suez One", "Karantina", "Frank Ruhl Libre"];
 
 /** Fonts that ship a real bold weight (others render at 400 to avoid faux-bold). */
-export const BOLD_FONTS: FontFamily[] = ["Heebo", "Rubik"];
+export const BOLD_FONTS: FontFamily[] = ["Heebo", "Rubik", "Karantina", "Frank Ruhl Libre"];
 
 /** A backdrop guests can choose for the green screen. `src` is "builtin:<key>" (drawn in code) or an https image URL. */
 export interface Backdrop { id: string; name: string; src: string }
 
-export const BUILTIN_BACKDROPS = ["bigtop", "curtain", "nightfair", "spotlight", "poster"] as const;
+export const BUILTIN_BACKDROPS = ["bigtop", "curtain", "nightfair", "spotlight", "poster", "castle", "ballroom", "jungle", "savanna", "galaxy", "moon", "underwater", "beach"] as const;
 export type BuiltinBackdrop = (typeof BUILTIN_BACKDROPS)[number];
 
 export const DEFAULT_BACKDROPS: Backdrop[] = [
@@ -390,6 +402,7 @@ export function normalizeConfig(raw: Partial<BoothConfig> | null | undefined): B
   c.celebrant_name = (typeof c.celebrant_name === "string" && c.celebrant_name.trim()) || "אמה";
   c.logo_text = (typeof c.logo_text === "string" && c.logo_text.trim()) || "Emma's Circus";
   if (!SCREENSAVER_OPTIONS.some((o) => o.value === c.screensaver_style)) c.screensaver_style = "circus";
+  if (!["circus", "princess", "jungle", "space", "ocean"].includes(c.theme)) c.theme = "circus";
   if (typeof c.screensaver_tagline !== "string") c.screensaver_tagline = "";
   if (!c.texts || typeof c.texts !== "object" || Array.isArray(c.texts)) c.texts = {};
   const bd = Array.isArray(c.backdrops) ? c.backdrops.filter((b) => b && typeof b.id === "string" && typeof b.src === "string") : [];

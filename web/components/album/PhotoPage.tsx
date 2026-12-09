@@ -2,6 +2,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { Download } from "lucide-react";
 import { BoothConfig, displayImage, PhotoSession } from "@/lib/config";
+import { themeOf } from "@/lib/themes";
 
 /**
  * One album page per photo session. Every page picks a different "recipe" (where the photo sits,
@@ -21,7 +22,6 @@ const CORNERS = [
   { pos: "left-0 bottom-0", clip: "polygon(0 0,100% 100%,0 100%)" },
 ];
 const SHADOW = "0 1px 2px rgba(0,0,0,.2), 0 12px 24px -8px rgba(0,0,0,.4)";
-const STICKERS = ["🎈", "⭐", "🎪", "✨", "🎉", "🍿", "🤡", "🎠"];
 
 type Mount = "tape" | "tapes" | "corners" | "pin";
 
@@ -144,7 +144,8 @@ export default function PhotoPage({ s, n, config, onDownload }: { s: PhotoSessio
   const stamped = usesPolaroidRecipes(s);
   const slot = typeof s.album_style === "number" && s.album_style >= 0 ? s.album_style : n - 1;
   const h = hash(s.id);
-  const pick = (k: string) => STICKERS[(h + Number(k) * 5) % STICKERS.length];
+  const stickers = themeOf(config).stickers;
+  const pick = (k: string) => stickers[(h + Number(k) * 5) % stickers.length];
 
   let body: ReactNode;
   if (stamped) {

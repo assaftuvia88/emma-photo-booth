@@ -2,7 +2,8 @@
 import { prepareImage } from "@/lib/imagePrep";
 import { useEffect, useRef, useState } from "react";
 import { Check, ImagePlus, Loader2, RotateCcw, Save, Trash2 } from "lucide-react";
-import { Backdrop, BoothConfig, DEFAULT_BACKDROPS, normalizeConfig } from "@/lib/config";
+import { Backdrop, BoothConfig, normalizeConfig } from "@/lib/config";
+import { THEME_IDS, THEMES } from "@/lib/themes";
 import { ChromaKeyer, makeGreenScreenSample } from "@/lib/chroma";
 import { backdropImage, backdropThumb } from "@/lib/backdrops";
 import { ColorInput, Field, input, Section, Slider, Toggle } from "./ui";
@@ -75,7 +76,8 @@ export default function GreenScreenTab({ pin, saved }: { pin: string; saved: Boo
   const set = <K extends keyof GS>(k: K, v: GS[K]) => setGs((g) => ({ ...g, [k]: v }));
   const setBackdrops = (fn: (b: Backdrop[]) => Backdrop[]) => setGs((g) => ({ ...g, backdrops: fn(g.backdrops) }));
   const preview = gs.backdrops.find((b) => b.id === previewId) ?? gs.backdrops[0] ?? null;
-  const missingBuiltins = DEFAULT_BACKDROPS.filter((d) => !gs.backdrops.some((b) => b.id === d.id));
+  const missingBuiltins = THEME_IDS.flatMap((id) => THEMES[id].backdrops.map((d) => ({ ...d, emoji: THEMES[id].emoji })))
+    .filter((d) => !gs.backdrops.some((b) => b.id === d.id));
 
   const save = async () => {
     setBusy(true); setMsg(null);
@@ -164,10 +166,10 @@ export default function GreenScreenTab({ pin, saved }: { pin: string; saved: Boo
             ))}
           </div>
           {missingBuiltins.length > 0 && (
-            <Field label="החזרת רקע מובנה">
+            <Field label="הוספת רקע מובנה (מכל הקונספטים)">
               <div className="flex flex-wrap gap-2">
                 {missingBuiltins.map((d) => (
-                  <button key={d.id} type="button" onClick={() => setBackdrops((list) => [...list, d])} className="rounded-full bg-slate-100 px-3 py-1.5 text-sm text-slate-700">+ {d.name}</button>
+                  <button key={d.id} type="button" onClick={() => setBackdrops((list) => [...list, { id: d.id, name: d.name, src: d.src }])} className="rounded-full bg-slate-100 px-3 py-1.5 text-sm text-slate-700">+ {d.emoji} {d.name}</button>
                 ))}
               </div>
             </Field>
@@ -177,7 +179,7 @@ export default function GreenScreenTab({ pin, saved }: { pin: string; saved: Boo
             {uploading ? <Loader2 className="size-4 animate-spin" /> : <ImagePlus className="size-4" />} העלאת רקע משלכם (JPG/PNG, לרוחב 16:9)
           </button>
           <p className="text-xs text-slate-500">
-            לרקע פוטו-ריאליסטי העלו צילום אמיתי של קרקס (למשל מאתר תמונות ברישיון חופשי, או תמונה שיצרתם בכלי AI), ברזולוציה של לפחות 1920×1080.
+            לרקע פוטו-ריאליסטי העלו צילום אמיתי שמתאים לקונספט (למשל מאתר תמונות ברישיון חופשי, או תמונה שיצרתם בכלי AI), ברזולוציה של לפחות 1920×1080.
           </p>
         </Section>
       </div>

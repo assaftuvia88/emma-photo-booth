@@ -6,6 +6,7 @@ import { AlertTriangle, ArrowLeft, Camera, Check, GalleryVertical, Hand, Image a
 import { BoothConfig, isLayout, LayoutMode, layoutLabel, newSessionId, pickPrompts, pickTemplate, resolveLayout, shotCount, siteUrl } from "@/lib/config";
 import Screensaver from "@/components/circus/Screensaver";
 import { makeT, T } from "@/lib/texts";
+import { themeOf } from "@/lib/themes";
 import { ChromaKeyer } from "@/lib/chroma";
 import { backdropImage, findBackdrop } from "@/lib/backdrops";
 import CompositionCanvas from "@/components/CompositionCanvas";
@@ -16,7 +17,7 @@ import { beep, shutter, unlockAudio } from "@/lib/beep";
 import { useBoothConfig, useThemeVars } from "@/lib/hooks";
 import { BUCKET, supabase } from "@/lib/supabase";
 import { BoothPhase, BoothStatus, EV_CHECKIN, EV_QUEUE_POKE, EV_STATUS, EV_TRIGGER, REMOTE_CHANNEL } from "@/lib/remote";
-import { checkIn, fetchCheckinOptions, fetchShootingMessage, finishTurn, lockTurn, TURN_PICS, QUEUE_COLUMNS, QueueRow, tickQueue } from "@/lib/queue";
+import { checkIn, fetchCheckinOptions, fetchShootingMessage, finishTurn, lockTurn, QUEUE_COLUMNS, QueueRow, tickQueue } from "@/lib/queue";
 
 /** Keys sent by Bluetooth presentation clickers / page-turner remotes. */
 const TRIGGER_KEYS = new Set(["Enter", " ", "Spacebar", "ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown", "PageDown", "PageUp"]);
@@ -685,7 +686,7 @@ export default function BoothPage() {
       )}
 
       {attract && (
-        <Screensaver style={config.screensaver_style} logoImage={config.logo_image_url} tagline={config.screensaver_tagline}
+        <Screensaver style={config.screensaver_style} theme={config.theme} logoImage={config.logo_image_url} tagline={config.screensaver_tagline}
           logo={config.logo_text} name={config.celebrant_name} compact={!queueOn}
           hint={queueOn ? t("b_hint_queue") : t("b_hint_noqueue")} greeting={t("ss_greeting")} />
       )}
@@ -725,7 +726,7 @@ export default function BoothPage() {
           {camError && <CamError msg={camError} onRetry={() => { setCamError(null); startCamera(); }} />}
           {queueOn ? (
             // queue mode: the guest's phone is the button, so the tablet only shows whose turn it is / the join QR
-            queueActive ? <QueueCard t={t} checkin={checkin} checkinMsg={checkinMsg} onPick={async (c) => {
+            queueActive ? <QueueCard t={t} pics={themeOf(config).pics} checkin={checkin} checkinMsg={checkinMsg} onPick={async (c) => {
               if (!checkin) return;
               unlockAudio();
               try {
@@ -901,8 +902,8 @@ function Sparkles() {
 }
 
 /** Queue mode, a guest holds the turn: their name, a big 60-second ring, and "press the button on your phone". */
-function QueueCard({ t, checkin, checkinMsg, onPick, active, waiting, secondsLeft, total }: {
-  t: T; checkin: { entry: string; options: number[]; checked_in: boolean } | null; checkinMsg: string | null;
+function QueueCard({ t, pics, checkin, checkinMsg, onPick, active, waiting, secondsLeft, total }: {
+  t: T; pics: string[]; checkin: { entry: string; options: number[]; checked_in: boolean } | null; checkinMsg: string | null;
   onPick: (choice: number) => void; active: QueueRow | null; waiting: number; secondsLeft: number | null; total: number;
 }) {
   const needPick = !!checkin && checkin.entry === active?.id && !checkin.checked_in && checkin.options.length > 0;
@@ -939,10 +940,10 @@ function QueueCard({ t, checkin, checkinMsg, onPick, active, waiting, secondsLef
           <p className="text-center text-[clamp(1.4rem,3vw,2.3rem)] font-black" style={{ color: "var(--text)" }}>{t("b_pick", { guest: who })}</p>
           <div className="flex gap-[clamp(1.5rem,5vw,4rem)]">
             {checkin.options.map((c) => (
-              <button key={`${checkin.entry}-${c}`} type="button" onClick={() => onPick(c)} aria-label={TURN_PICS[c]}
+              <button key={`${checkin.entry}-${c}`} type="button" onClick={() => onPick(c)} aria-label={pics[c]}
                 className="animate-bounce-in flex size-[clamp(8rem,22vh,12rem)] items-center justify-center rounded-full text-[clamp(5rem,14vh,8rem)] leading-none transition active:scale-90"
                 style={{ background: "radial-gradient(circle at 35% 30%, #fff, color-mix(in srgb, var(--accent) 25%, #fff) 70%)", boxShadow: "0 0 0 8px var(--accent), 0 22px 40px -14px rgb(0 0 0 / .55)" }}>
-                {TURN_PICS[c]}
+                {pics[c]}
               </button>
             ))}
           </div>

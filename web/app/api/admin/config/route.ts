@@ -1,3 +1,4 @@
+import { THEME_IDS } from "@/lib/themes";
 import {
   ASPECT_OPTIONS, BLESSING_FONTS, BLESSING_FRAMES, PHOTO_SHAPES, BUILTIN_BACKDROPS, COVER_FONTS, COVER_STYLES, DEFAULT_COVER, FONT_OPTIONS, FRAME_OPTIONS,
   isLayout, LAYOUT_OPTIONS, SCREENSAVER_OPTIONS, TEMPLATE_KEYS,
@@ -139,6 +140,7 @@ function sanitize(c: Record<string, unknown>) {
     guest_restyle: typeof c.guest_restyle === "boolean" ? c.guest_restyle : undefined,
     logo_on_photo: typeof c.logo_on_photo === "boolean" ? c.logo_on_photo : undefined,
     screensaver_style: oneOf(c.screensaver_style, SCREENSAVER_OPTIONS.map((o) => o.value)),
+    theme: oneOf(c.theme, THEME_IDS),
     screensaver_tagline: str(c.screensaver_tagline, 80)?.trim(),
     texts: sanitizeTexts(c.texts),
     chroma_enabled: typeof c.chroma_enabled === "boolean" ? c.chroma_enabled : undefined,

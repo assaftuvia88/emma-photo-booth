@@ -31,6 +31,8 @@
   --animate-sweep: sweep 7s ease-in-out infinite alternate;
   --animate-chase: chase 1.2s steps(1, end) infinite;
   --animate-bob: bob 4s ease-in-out infinite;
+  --animate-swim: swim var(--dur, 18s) linear infinite;
+  --animate-fly: fly var(--dur, 16s) linear infinite;
 
   @keyframes pop { 0% { transform: scale(.6); opacity: 0 } 70% { transform: scale(1.06) } 100% { transform: scale(1); opacity: 1 } }
   @keyframes floaty { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-10px) } }
@@ -51,6 +53,8 @@
   @keyframes bob { 0%, 100% { transform: translateY(0) rotate(-1deg) } 50% { transform: translateY(-1.5%) rotate(1deg) } }
   @keyframes kenburns { 0% { transform: scale(1.12) translate(1.5%, 1%) } 100% { transform: scale(1) translate(0, 0) } }
   @keyframes fade { 0% { opacity: 0 } 100% { opacity: 1 } }
+  @keyframes swim { 0% { transform: translateX(-20vw) translateY(0) } 50% { transform: translateX(60vw) translateY(-3vh) } 100% { transform: translateX(140vw) translateY(0) } }
+  @keyframes fly { 0% { transform: translate(-25vw, 30vh) rotate(-35deg) } 100% { transform: translate(130vw, -60vh) rotate(-35deg) } }
   @keyframes bounce-in { 0% { transform: scale(.3); opacity: 0 } 60% { transform: scale(1.12); opacity: 1 } 100% { transform: scale(1) } }
 }
 
@@ -74,6 +78,8 @@
     --animate-ping: none;
     --animate-balloon: none;
     --animate-confetti: none;
+    --animate-swim: none;
+    --animate-fly: none;
     --animate-wave: none;
     --animate-sway: none;
     --animate-kenburns: none;

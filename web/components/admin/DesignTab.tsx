@@ -9,6 +9,7 @@ import {
 } from "@/lib/config";
 import { Chips, ColorInput, Field, input, Section, Slider, Toggle } from "./ui";
 import QueuePanel from "./QueuePanel";
+import { THEME_IDS, THEMES, themePatch } from "@/lib/themes";
 
 const SAMPLE_BLESSING = "מזל טוב! שתמיד תחייכי ככה 💕";
 
@@ -71,6 +72,15 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
     setEditing(l);
   };
 
+  // a theme also brings its album cover colours and green-screen backdrops, which other tabs normally own
+  const [themeExtras, setThemeExtras] = useState<Pick<BoothConfig, "album_cover" | "backdrops"> | null>(null);
+  const applyTheme = (id: (typeof THEME_IDS)[number]) => {
+    const patch = themePatch(THEMES[id], draft);
+    setDraft((d) => ({ ...d, ...patch, album_cover: d.album_cover, backdrops: d.backdrops }));
+    setThemeExtras({ album_cover: patch.album_cover!, backdrops: patch.backdrops! });
+    setMsg({ ok: true, text: `הקונספט «${THEMES[id].name}» הוחל. בדקו את התצוגה ולחצו שמירה` });
+  };
+
   const save = async () => {
     setBusy(true); setMsg(null);
     try {
@@ -79,13 +89,13 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
         body: JSON.stringify({
           pin, new_pin: newPin || undefined,
           // fields owned by the cover and green-screen tabs are saved there, never overwritten from here
-          config: { ...draft, album_cover: undefined, chroma_enabled: undefined, chroma_key_color: undefined, chroma_similarity: undefined, chroma_smoothness: undefined, chroma_spill: undefined, realism: undefined, backdrops: undefined, texts: undefined },
+          config: { ...draft, album_cover: undefined, chroma_enabled: undefined, chroma_key_color: undefined, chroma_similarity: undefined, chroma_smoothness: undefined, chroma_spill: undefined, realism: undefined, backdrops: undefined, texts: undefined, ...(themeExtras ?? {}) },
         }),
       });
       const d = await r.json().catch(() => ({ error: r.status === 413 ? "הקובץ גדול מדי" : `שגיאת שרת (${r.status}), נסו שוב` }));
       if (!r.ok) throw new Error(d.error);
       const fresh = normalizeConfig(d.config);
-      setBase(fresh); setDraft(fresh);
+      setBase(fresh); setDraft(fresh); setThemeExtras(null);
       if (newPin) { sessionStorage.setItem("booth_admin_pin", newPin); setNewPin(""); }
       setMsg({ ok: true, text: "נשמר! העמדה מתעדכנת עכשיו ✨" });
       if (newPin) setTimeout(() => location.reload(), 900);
@@ -179,6 +189,33 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
 
       {/* ---------- Controls ---------- */}
       <div className="space-y-5 lg:order-1">
+        <Section title="🎭 קונספט לאירוע">
+          <p className="-mt-2 text-sm text-slate-500">
+            בחירה אחת מלבישה את כל האירוע: צבעים, פונטים, מסגרות, צורת התמונה, מסגרת הברכה, רקעים למסך הירוק, שומר המסך ומדבקות האלבום.
+            הטקסטים והלוגו נשארים כמו שהם.
+          </p>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {THEME_IDS.map((id) => {
+              const t = THEMES[id], on = draft.theme === id;
+              return (
+                <button key={id} type="button" onClick={() => applyTheme(id)} aria-pressed={on}
+                  className={`rounded-2xl border-2 p-3 text-right transition ${on ? "border-violet-500 bg-violet-50" : "border-slate-200 hover:border-violet-300"}`}>
+                  <div className="flex items-center justify-between">
+                    <span className="text-2xl">{t.emoji}</span>
+                    <span className="flex gap-1">
+                      {[t.palette.frame, t.palette.paper, t.palette.gold].map((c) => <span key={c} className="size-4 rounded-full ring-1 ring-black/10" style={{ background: c }} />)}
+                    </span>
+                  </div>
+                  <p className="mt-1 font-black text-slate-800" style={{ fontFamily: `"${t.font}", sans-serif` }}>{t.name}</p>
+                  <p className="text-xs text-slate-500">{t.description}</p>
+                  <p className="mt-1 text-lg leading-none tracking-wide" aria-hidden>{t.stickers.slice(0, 5).join("")}</p>
+                  {on && <p className="mt-1 flex items-center gap-1 text-xs font-bold text-violet-700"><Check className="size-3.5" /> נבחר</p>}
+                </button>
+              );
+            })}
+          </div>
+        </Section>
+
         <Section title="🎯 עיצובים שהאורחים יוכלו לבחור">
           <p className="-mt-2 text-sm text-slate-500">
             סמנו עיצוב אחד או יותר. כשמסומן יותר מאחד, האורחים בוחרים בעמדה איך להצטלם. לכל עיצוב יש מראה משלו.

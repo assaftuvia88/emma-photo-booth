@@ -1,11 +1,23 @@
+import { THEMES, ThemeId } from "@/lib/themes";
+
 /**
  * "Emma's Circus" brand mark: gold Western/circus lettering (Rye) on a red ribbon, with marquee bulbs.
  * Pure CSS so it scales crisply anywhere (screensaver, phone header, printed sign). `size` = font size in any CSS unit.
  */
-export default function CircusLogo({ text, size = "4rem", tagline, bulbs = true, image }: {
-  text: string; size?: string; tagline?: string; bulbs?: boolean; image?: string | null;
+export default function CircusLogo({ text, size = "4rem", tagline, bulbs = true, image, theme = "circus" }: {
+  text: string; size?: string; tagline?: string; bulbs?: boolean; image?: string | null; theme?: ThemeId;
 }) {
   const bulbCount = 13;
+  const th = THEMES[theme] ?? THEMES.circus;
+  const circus = th.id === "circus";
+  if (!circus) bulbs = false;
+  const word = circus ? undefined : {
+    fontFamily: `"${th.font}", "Suez One", sans-serif`,
+    background: `linear-gradient(180deg, #ffffff 0%, ${th.palette.gold} 55%, color-mix(in srgb, ${th.palette.gold} 70%, #000) 100%)`,
+    WebkitTextStroke: `0.03em ${th.palette.frame}`,
+    filter: `drop-shadow(0 0.06em 0 ${th.palette.frame}) drop-shadow(0 0.18em 0.2em rgba(0,0,0,.4))`,
+  };
+  const ribbon = circus ? { from: "#d0142f", to: "#a00f25", end: "#8f0e22", ink: "#fff4e0" } : { from: th.palette.frame, to: `color-mix(in srgb, ${th.palette.frame} 80%, #000)`, end: `color-mix(in srgb, ${th.palette.frame} 70%, #000)`, ink: "#fff" };
   return (
     <div dir="ltr" className="relative inline-flex flex-col items-center" style={{ fontSize: size }}>
       {/* arched bulb crown */}
@@ -42,6 +54,7 @@ export default function CircusLogo({ text, size = "4rem", tagline, bulbs = true,
             WebkitBackgroundClip: "text", backgroundClip: "text", color: "transparent",
             WebkitTextStroke: "0.035em #4a0a14",
             filter: "drop-shadow(0 0.06em 0 #4a0a14) drop-shadow(0 0.18em 0.2em rgba(0,0,0,.45))",
+            ...word,
           }}>
           {text}
         </span>
@@ -50,12 +63,12 @@ export default function CircusLogo({ text, size = "4rem", tagline, bulbs = true,
       {/* ribbon */}
       {tagline && (
         <span className="relative -mt-[0.05em] inline-flex items-center">
-          <span aria-hidden className="h-[0.62em] w-[0.5em]" style={{ background: "#8f0e22", clipPath: "polygon(0 0,100% 0,100% 100%,0 100%,35% 50%)" }} />
+          <span aria-hidden className="h-[0.62em] w-[0.5em]" style={{ background: ribbon.end, clipPath: "polygon(0 0,100% 0,100% 100%,0 100%,35% 50%)" }} />
           <span dir="rtl" className="whitespace-nowrap px-[0.6em] py-[0.08em] text-[0.36em] font-black leading-[1.5]"
-            style={{ background: "linear-gradient(180deg,#d0142f,#a00f25)", color: "#fff4e0", fontFamily: '"Suez One", "Secular One", sans-serif', boxShadow: "0 0.1em 0.2em rgba(0,0,0,.35)" }}>
+            style={{ background: `linear-gradient(180deg,${ribbon.from},${ribbon.to})`, color: ribbon.ink, fontFamily: '"Suez One", "Secular One", sans-serif', boxShadow: "0 0.1em 0.2em rgba(0,0,0,.35)" }}>
             {tagline}
           </span>
-          <span aria-hidden className="h-[0.62em] w-[0.5em]" style={{ background: "#8f0e22", clipPath: "polygon(0 0,100% 0,65% 50%,100% 100%,0 100%)" }} />
+          <span aria-hidden className="h-[0.62em] w-[0.5em]" style={{ background: ribbon.end, clipPath: "polygon(0 0,100% 0,65% 50%,100% 100%,0 100%)" }} />
         </span>
       )}
     </div>

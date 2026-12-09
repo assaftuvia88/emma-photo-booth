@@ -1064,3 +1064,19 @@ grant update (guest_style, album_style) on public.photo_sessions to anon, authen
 -- 19. Branding: stamp the uploaded logo on every photo (admin toggle).
 -- ---------------------------------------------------------------------
 alter table public.booth_config add column if not exists logo_on_photo boolean not null default true;
+
+-- ---------------------------------------------------------------------
+-- 20. Event concepts (themes): princess / jungle / space / ocean frames, screensavers, fonts
+-- ---------------------------------------------------------------------
+alter table public.booth_config add column if not exists theme text not null default 'circus';
+alter table public.booth_config drop constraint if exists booth_config_theme_check;
+alter table public.booth_config add constraint booth_config_theme_check check (theme in ('circus','princess','jungle','space','ocean'));
+alter table public.booth_config drop constraint if exists booth_config_frame_style_check;
+alter table public.booth_config add constraint booth_config_frame_style_check check (
+  frame_style in ('none','clean_border','double_gold','confetti','custom_png','marquee','stars','stripes','film','sparkles','leaves','planets','bubbles'));
+alter table public.booth_config drop constraint if exists booth_config_screensaver_check;
+alter table public.booth_config add constraint booth_config_screensaver_check check (
+  screensaver_style in ('circus','balloons','night','slideshow','minimal','princess','jungle','space','ocean') and char_length(screensaver_tagline) <= 80);
+alter table public.booth_config drop constraint if exists booth_config_font_family_check;
+alter table public.booth_config add constraint booth_config_font_family_check check (
+  font_family in ('Heebo','Rubik','Varela Round','Secular One','Suez One','Karantina','Frank Ruhl Libre'));

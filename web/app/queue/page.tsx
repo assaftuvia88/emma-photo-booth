@@ -12,11 +12,12 @@ import { backdropThumb, findBackdrop } from "@/lib/backdrops";
 import { BoothStatus, EV_CHECKIN, EV_QUEUE_POKE, EV_STATUS, queuePokePayload, REMOTE_CHANNEL } from "@/lib/remote";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import {
-  claimTurn, fetchQueueStatus, fetchTurnPic, TURN_PICS, joinQueue, leaveQueue, QUEUE_COLUMNS, QueueRow, QueueState, saveToken, updateQueue, useQueueToken,
+  claimTurn, fetchQueueStatus, fetchTurnPic, joinQueue, leaveQueue, QUEUE_COLUMNS, QueueRow, QueueState, saveToken, updateQueue, useQueueToken,
 } from "@/lib/queue";
 import CircusLogo from "@/components/circus/CircusLogo";
 import KeyboardHint from "@/components/circus/KeyboardHint";
 import { makeT } from "@/lib/texts";
+import { themeOf } from "@/lib/themes";
 
 const LAYOUT_ICON: Record<LayoutMode, LucideIcon> = {
   single: ImageIcon, polaroid: SquareUser, strip_3: GalleryVertical, collage_2x2: LayoutGrid,
@@ -354,7 +355,7 @@ export default function QueuePage() {
       )}
 
       <header className={`flex justify-center px-5 pb-1 ${inLine ? "pt-[max(4.25rem,calc(env(safe-area-inset-top)+3.5rem))]" : "pt-[max(2.75rem,env(safe-area-inset-top))]"}`}>
-        <CircusLogo text={config.logo_text} image={config.logo_image_url} size="2.6rem" bulbs={false} />
+        <CircusLogo text={config.logo_text} image={config.logo_image_url} size="2.6rem" bulbs={false} theme={config.theme} />
       </header>
 
       <div className="flex flex-1 flex-col items-center justify-center gap-6 px-5 py-4">
@@ -487,8 +488,8 @@ export default function QueuePage() {
                 <p className="text-xl font-black">{t("q_pick_title")}</p>
                 <div key={turnPic.pic} className="animate-bounce-in mx-auto flex size-[min(62vw,15rem)] items-center justify-center rounded-full text-[min(34vw,8.5rem)] leading-none"
                   style={{ background: "radial-gradient(circle at 35% 30%, #fff, color-mix(in srgb, var(--accent) 25%, #fff) 70%)", boxShadow: "0 0 0 8px var(--accent), 0 22px 40px -14px rgb(0 0 0 / .5)" }}
-                  role="img" aria-label={TURN_PICS[turnPic.pic]}>
-                  {TURN_PICS[turnPic.pic]}
+                  role="img" aria-label={themeOf(config).pics[turnPic.pic]}>
+                  {themeOf(config).pics[turnPic.pic]}
                 </div>
               </div>
             ) : (

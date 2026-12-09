@@ -171,7 +171,7 @@ export function drawComposition(
     ctx.restore();
     if (shape === "rect") {
       if (cfg.frame_style === "clean_border") strokeInside(ctx, s, rad, thin * 2, accent);
-      if (cfg.frame_style === "double_gold" || cfg.frame_style === "marquee" || cfg.frame_style === "stars") strokeInside(ctx, s, rad, thin, accent);
+      if (cfg.frame_style === "double_gold" || cfg.frame_style === "marquee" || cfg.frame_style === "stars" || cfg.frame_style === "sparkles" || cfg.frame_style === "planets") strokeInside(ctx, s, rad, thin, accent);
     } else if (strokable(shape) && cfg.frame_style !== "none" && cfg.frame_style !== "custom_png") {
       ctx.save(); ctx.lineWidth = cfg.frame_style === "clean_border" ? thin * 2 : thin; ctx.strokeStyle = accent; ctx.stroke(cut.path); ctx.restore();
     }
@@ -334,6 +334,60 @@ export function drawComposition(
       roundRectPath(ctx, x, H - y0 - hh, hw, hh, hh * 0.25); ctx.fill();
     }
     ctx.restore();
+  }
+
+  // 4e. themed borders (princess sparkles, jungle leaves, space planets, ocean bubbles)
+  if ((cfg.frame_style === "sparkles" || cfg.frame_style === "leaves" || cfg.frame_style === "planets" || cfg.frame_style === "bubbles") && B >= 10) {
+    const inset = B / 2, unit = Math.max(6, B * 0.3), step = Math.max(unit * 2.6, rnd(B * 1.05));
+    const pts: [number, number, number][] = [];
+    const edge = (x0: number, y0: number, x1: number, y1: number) => {
+      const len = Math.hypot(x1 - x0, y1 - y0), n = Math.max(1, Math.round(len / step)), a = Math.atan2(y1 - y0, x1 - x0);
+      for (let i = 0; i < n; i++) pts.push([x0 + ((x1 - x0) * i) / n, y0 + ((y1 - y0) * i) / n, a]);
+    };
+    edge(inset, inset, W - inset, inset); edge(W - inset, inset, W - inset, H - inset);
+    edge(W - inset, H - inset, inset, H - inset); edge(inset, H - inset, inset, inset);
+    const rand = lcg(CONFETTI_SEED + 7);
+    pts.forEach(([x, y, a], i) => {
+      const k = 0.7 + rand() * 0.5;
+      ctx.save(); ctx.translate(x, y);
+      if (cfg.frame_style === "sparkles") {
+        const r = unit * (i % 2 ? 0.75 : 1.15) * k;
+        ctx.fillStyle = i % 3 ? accent : "#f6d77a";
+        ctx.beginPath();
+        for (let q = 0; q < 8; q++) { const t = (q * Math.PI) / 4, rr = q % 2 ? r * 0.22 : r; ctx.lineTo(Math.cos(t) * rr, Math.sin(t) * rr); }
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = "rgba(255,255,255,.85)"; ctx.beginPath(); ctx.arc(step / 2 * Math.cos(a), step / 2 * Math.sin(a), unit * 0.16, 0, Math.PI * 2); ctx.fill();
+      } else if (cfg.frame_style === "leaves") {
+        const len = unit * 2.2 * k;
+        for (const side of [-1, 1]) {
+          ctx.save(); ctx.rotate(a + side * 0.75 + (i % 2 ? 0.2 : -0.2));
+          ctx.fillStyle = side < 0 ? accent : "#5c9c3f";
+          ctx.beginPath(); ctx.moveTo(0, 0); ctx.quadraticCurveTo(len * 0.5, -len * 0.33, len, 0); ctx.quadraticCurveTo(len * 0.5, len * 0.33, 0, 0); ctx.fill();
+          ctx.strokeStyle = "rgba(0,0,0,.2)"; ctx.lineWidth = Math.max(1, len * 0.03); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(len * 0.9, 0); ctx.stroke();
+          ctx.restore();
+        }
+      } else if (cfg.frame_style === "planets") {
+        const cols = [accent, "#ffd166", "#4cc9f0", "#ff6b9d"];
+        if (i % 2) {
+          const r = unit * 0.85 * k, c = cols[i % cols.length];
+          const g = ctx.createRadialGradient(-r * 0.4, -r * 0.4, r * 0.1, 0, 0, r); g.addColorStop(0, "#ffffff"); g.addColorStop(0.25, c); g.addColorStop(1, c);
+          ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+          if (i % 4 === 1) { ctx.strokeStyle = "rgba(255,240,200,.85)"; ctx.lineWidth = Math.max(1.5, r * 0.18); ctx.beginPath(); ctx.ellipse(0, 0, r * 1.7, r * 0.45, -0.4, 0, Math.PI * 2); ctx.stroke(); }
+        } else {
+          const r = unit * 0.55;
+          ctx.fillStyle = "#fff6d8"; ctx.beginPath();
+          for (let q = 0; q < 10; q++) { const t = -Math.PI / 2 + (q * Math.PI) / 5, rr = q % 2 ? r * 0.45 : r; ctx.lineTo(Math.cos(t) * rr, Math.sin(t) * rr); }
+          ctx.closePath(); ctx.fill();
+        }
+      } else {
+        const r = unit * (i % 3 === 0 ? 1.05 : i % 3 === 1 ? 0.6 : 0.8) * k;
+        ctx.fillStyle = "rgba(255,255,255,.28)"; ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.lineWidth = Math.max(1.5, r * 0.14); ctx.stroke();
+        ctx.strokeStyle = accent; ctx.lineWidth = Math.max(1, r * 0.08); ctx.beginPath(); ctx.arc(0, 0, r * 0.82, Math.PI * 0.1, Math.PI * 0.6); ctx.stroke();
+        ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(-r * 0.38, -r * 0.38, r * 0.2, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    });
   }
 
   // 5. custom transparent PNG on top

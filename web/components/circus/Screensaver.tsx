@@ -4,12 +4,14 @@ import { displayImage, PhotoSession, ScreensaverStyle } from "@/lib/config";
 import { supabase } from "@/lib/supabase";
 import CircusLogo from "./CircusLogo";
 import CircusScreensaver from "./CircusScreensaver";
+import ThemedScreensaver from "./ThemedScreensaver";
+import type { ThemeId } from "@/lib/themes";
 
 /**
  * Tablet idle screen, chosen in /admin ("שומר מסך"): circus, birthday balloons, starry night,
  * a live slideshow of the party's photos, or a calm minimal card. Pure CSS animation (cheap on iPad).
  */
-interface Props { style: ScreensaverStyle; logo: string; name: string; tagline: string; hint: string; greeting: string; logoImage?: string | null; compact?: boolean }
+interface Props { style: ScreensaverStyle; logo: string; name: string; tagline: string; hint: string; greeting: string; logoImage?: string | null; compact?: boolean; theme?: ThemeId }
 
 const frac = (i: number, k: number) => ((i * k) % 97) / 97;
 const shell = "pointer-events-none absolute inset-0 z-[6] overflow-hidden";
@@ -34,7 +36,7 @@ function Center({ compact, children }: { compact?: boolean; children: React.Reac
 }
 
 /** Pastel party: balloons rising, confetti falling, a big birthday greeting. */
-function Balloons({ logo, logoImage, greeting, tagline, hint, compact }: Omit<Props, "style">) {
+function Balloons({ logo, logoImage, greeting, tagline, hint, compact, theme }: Omit<Props, "style">) {
   const colors = ["#ff6b8b", "#ffb547", "#6bc8ff", "#9b7bff", "#5fd39a", "#ff8ad8"];
   return (
     <div className={shell} style={{ background: "linear-gradient(160deg, #fff1f6 0%, #fdf3e1 45%, #e9f4ff 100%)" }}>
@@ -57,7 +59,7 @@ function Balloons({ logo, logoImage, greeting, tagline, hint, compact }: Omit<Pr
         );
       })}
       <Center compact={compact}>
-        <div className="animate-bob"><CircusLogo text={logo} image={logoImage} size={compact ? "min(8vw, 10vh)" : "min(11vw, 14vh)"} tagline={tagline || undefined} bulbs={false} /></div>
+        <div className="animate-bob"><CircusLogo theme={theme} text={logo} image={logoImage} size={compact ? "min(8vw, 10vh)" : "min(11vw, 14vh)"} tagline={tagline || undefined} bulbs={false} /></div>
         <p className="text-[clamp(2rem,6vh,4rem)] font-black" style={{ color: "#c2185b", fontFamily: '"Suez One", "Secular One", sans-serif', textShadow: "0 3px 0 #fff" }}>
           🎈 {greeting} 🎈
         </p>
@@ -68,7 +70,7 @@ function Balloons({ logo, logoImage, greeting, tagline, hint, compact }: Omit<Pr
 }
 
 /** Calm night sky: twinkling stars, a glowing moon, soft gold text. */
-function Night({ logo, logoImage, greeting, tagline, hint, compact }: Omit<Props, "style">) {
+function Night({ logo, logoImage, greeting, tagline, hint, compact, theme }: Omit<Props, "style">) {
   return (
     <div className={shell} style={{ background: "radial-gradient(120% 90% at 50% 0%, #2b2a6b 0%, #141238 55%, #07061a 100%)" }}>
       <div aria-hidden className="animate-floaty absolute right-[9vw] top-[8vh] size-[16vh] rounded-full"
@@ -79,7 +81,7 @@ function Night({ logo, logoImage, greeting, tagline, hint, compact }: Omit<Props
             color: i % 4 ? "#fff6d8" : "#f6d06a", animationDelay: `-${frac(i, 89) * 3.2}s` }}>✦</span>
       ))}
       <Center compact={compact}>
-        <div className="animate-bob"><CircusLogo text={logo} image={logoImage} size={compact ? "min(8vw, 10vh)" : "min(12vw, 15vh)"} tagline={tagline || undefined} bulbs={false} /></div>
+        <div className="animate-bob"><CircusLogo theme={theme} text={logo} image={logoImage} size={compact ? "min(8vw, 10vh)" : "min(12vw, 15vh)"} tagline={tagline || undefined} bulbs={false} /></div>
         <p className="text-[clamp(1.6rem,4.6vh,3rem)] font-black" style={{ color: "#fff4d6", fontFamily: '"Suez One", "Secular One", sans-serif', textShadow: "0 0 18px rgba(255,220,140,.5)" }}>
           ⭐ {greeting} ⭐
         </p>
@@ -90,11 +92,11 @@ function Night({ logo, logoImage, greeting, tagline, hint, compact }: Omit<Props
 }
 
 /** Theme colours only: logo, name, hint. */
-function Minimal({ logo, logoImage, greeting, tagline, hint, compact }: Omit<Props, "style">) {
+function Minimal({ logo, logoImage, greeting, tagline, hint, compact, theme }: Omit<Props, "style">) {
   return (
     <div className={shell} style={{ background: "radial-gradient(90% 80% at 50% 40%, color-mix(in srgb, var(--accent) 22%, var(--bg)), var(--bg))" }}>
       <Center compact={compact}>
-        <div className="animate-breathe"><CircusLogo text={logo} image={logoImage} size={compact ? "min(8vw, 10vh)" : "min(12vw, 15vh)"} tagline={tagline || undefined} bulbs={false} /></div>
+        <div className="animate-breathe"><CircusLogo theme={theme} text={logo} image={logoImage} size={compact ? "min(8vw, 10vh)" : "min(12vw, 15vh)"} tagline={tagline || undefined} bulbs={false} /></div>
         <p className="text-[clamp(1.6rem,4.4vh,2.8rem)] font-black" style={{ color: "var(--page-text, var(--text))" }}>{greeting}</p>
         {!compact && <Hint text={hint} />}
       </Center>
@@ -135,7 +137,7 @@ function Slideshow(props: Omit<Props, "style">) {
         <img src={url} alt="" className="animate-kenburns max-h-full max-w-full rounded-[1.5vh] object-contain shadow-2xl" />
       </div>
       <div className="absolute inset-x-0 bottom-[3vh] flex flex-col items-center gap-[1.2vh] text-center">
-        <CircusLogo text={props.logo} image={props.logoImage} size="min(5vw, 6vh)" bulbs={false} />
+        <CircusLogo theme={props.theme} text={props.logo} image={props.logoImage} size="min(5vw, 6vh)" bulbs={false} />
         {!props.compact && <Hint text={props.hint} />}
       </div>
     </div>
@@ -148,6 +150,8 @@ export default function Screensaver({ style, ...rest }: Props) {
     case "night": return <Night {...rest} />;
     case "slideshow": return <Slideshow {...rest} />;
     case "minimal": return <Minimal {...rest} />;
+    case "princess": case "jungle": case "space": case "ocean":
+      return <ThemedScreensaver theme={style} logo={rest.logo} logoImage={rest.logoImage} greeting={rest.greeting} tagline={rest.tagline} hint={rest.hint} compact={rest.compact} />;
     default: return <CircusScreensaver {...rest} />;
   }
 }
