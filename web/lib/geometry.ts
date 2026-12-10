@@ -26,8 +26,8 @@ export function computeGeometry(c: BoothConfig): Geometry {
   const G = Math.max(0, c.photo_gap | 0);
   const R = Math.max(0, c.corner_radius | 0);
 
-  const title = (c.event_title ?? "").trim();
-  const sub = (c.event_subtitle ?? "").trim();
+  const title = (c.photo_title ?? c.event_title ?? "").trim();
+  const sub = (c.photo_subtitle ?? c.event_subtitle ?? "").trim();
   const ix0 = B, iy0 = B, ix1 = W - B, iy1 = H - B;
   const maxBanner = rnd((iy1 - iy0) * 0.6);
 

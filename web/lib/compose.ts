@@ -205,7 +205,8 @@ export function drawComposition(
     const blessing = cfg.layout_mode === "polaroid" ? (opts.blessing ?? "").trim() : "";
     if (blessing) {
       // polaroid caption: handwritten blessing on top, a small footer (logo + event title) underneath
-      const titleBoxH = logo ? rnd(b.h * 0.3) : g.title ? rnd(b.h * 0.26) : 0;
+      const both = !!(g.title && g.subtitle);
+      const titleBoxH = logo ? rnd(b.h * (both ? 0.34 : 0.3)) : g.title || g.subtitle ? rnd(b.h * (both ? 0.32 : 0.26)) : 0;
       // a decorative card (ticket / lace / ribbon …) behind the handwriting; text stays inside it
       const area = { x: b.x + g.pad * 0.3, y: b.y + g.pad * 0.3, w: b.w - g.pad * 0.6, h: b.h - titleBoxH - g.pad * 0.5 };
       const inner = drawBlessingFrame(ctx, cfg.blessing_frame ?? "none", area, accent, cfg.banner_bg_color);
@@ -217,25 +218,34 @@ export function drawComposition(
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
       fit.lines.forEach((l, i) => ctx.fillText(l, framed ? inner.x + inner.w / 2 : cx, top + i * fit.lh));
       if (titleBoxH) {
-        // footer row: [logo][title] centred as one group, sized from the caption strip so it stays in proportion
+        // footer row: [logo][title / subtitle] centred as one group, sized from the caption strip so it stays in proportion
         const rowCy = b.y + b.h - g.pad * 0.6 - titleBoxH / 2;
         const lb = logo ? fitLogo(logo, maxW * 0.45, titleBoxH * 0.92) : { w: 0, h: 0 };
-        const gap = logo && g.title ? rnd(titleBoxH * 0.3) : 0;
-        let size = g.title ? Math.min(g.title.size, rnd(titleBoxH * (logo ? 0.5 : 0.62))) : 0;
-        const w = fontWeight(cfg.font_family, true);
-        const setF = () => (ctx.font = `${w} ${size}px "${cfg.font_family}", sans-serif`);
-        let tw = 0;
-        if (g.title) {
-          setF();
-          while (ctx.measureText(g.title.text).width > maxW - lb.w - gap && size > 12) { size -= 2; setF(); }
-          tw = ctx.measureText(g.title.text).width;
-        }
+        const lines = [g.title && { t: g.title.text, bold: true, max: g.title.size }, g.subtitle && { t: g.subtitle.text, bold: false, max: g.subtitle.size }]
+          .filter(Boolean) as { t: string; bold: boolean; max: number }[];
+        const gap = logo && lines.length ? rnd(titleBoxH * 0.3) : 0;
+        const room = maxW - lb.w - gap;
+        // first line ~half the strip (less when two lines share it), second line ~70% of the first
+        const base = rnd(titleBoxH * (both ? (logo ? 0.36 : 0.42) : logo ? 0.5 : 0.62));
+        const fitted = lines.map((l, i) => {
+          let size = Math.min(l.max, i ? rnd(base * 0.72) : base);
+          const font = () => `${fontWeight(cfg.font_family, l.bold)} ${size}px "${cfg.font_family}", sans-serif`;
+          ctx.font = font();
+          while (ctx.measureText(l.t).width > room && size > 12) { size -= 2; ctx.font = font(); }
+          return { ...l, size, font: font(), w: ctx.measureText(l.t).width };
+        });
+        const tw = fitted.reduce((m, l) => Math.max(m, l.w), 0);
         const total = lb.w + gap + tw;
         if (logo) ctx.drawImage(logo.el, rnd(cx + total / 2 - lb.w), rnd(rowCy - lb.h / 2), lb.w, lb.h); // RTL: logo first (right)
-        if (g.title) {
+        if (fitted.length) {
+          const lh = fitted.map((l) => l.size * 1.2);
+          let y = rowCy - lh.reduce((a2, h2) => a2 + h2, 0) / 2;
           ctx.globalAlpha = 0.75;
-          setF();
-          ctx.fillText(g.title.text, cx - total / 2 + tw / 2, rowCy);
+          fitted.forEach((l, i) => {
+            ctx.font = l.font;
+            ctx.fillText(l.t, cx - total / 2 + tw / 2, y + lh[i] / 2);
+            y += lh[i];
+          });
           ctx.globalAlpha = 1;
         }
       }

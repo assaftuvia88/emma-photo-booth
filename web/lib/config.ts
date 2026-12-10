@@ -15,6 +15,9 @@ export interface BoothConfig {
   archived: boolean;
   event_title: string;
   event_subtitle: string;
+  /** text printed on the photos; null → event_title / event_subtitle, '' → none */
+  photo_title: string | null;
+  photo_subtitle: string | null;
   layout_mode: LayoutMode;
   aspect_ratio: AspectRatio;
   frame_style: FrameStyle;
@@ -212,6 +215,8 @@ export const DEFAULT_CONFIG: BoothConfig = {
   archived: false,
   event_title: "יום הולדת שמח אמה!",
   event_subtitle: "",
+  photo_title: null,
+  photo_subtitle: null,
   layout_mode: "collage_2x2",
   aspect_ratio: "3:2",
   frame_style: "double_gold",

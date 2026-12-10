@@ -540,7 +540,7 @@ export default function BoothPage() {
 
       const id = newSessionId();
       // snapshot of the design, so the guest page can re-render a polaroid with a blessing later
-      const template = { ...pickTemplate(cfg), layout_mode: layout, event_title: cfg.event_title, event_subtitle: cfg.event_subtitle, blessing_font: cfg.blessing_font };
+      const template = { ...pickTemplate(cfg), layout_mode: layout, event_title: cfg.event_title, event_subtitle: cfg.event_subtitle, photo_title: cfg.photo_title, photo_subtitle: cfg.photo_subtitle, blessing_font: cfg.blessing_font };
       const pending: Pending = { id, eventId: cfg.id, finalBlob, gifBlob: null, rawBlobs: [], layout, template, queueEntryId, encoded: Promise.resolve(), inflight: new Map() };
       // the photo is on screen (and final.jpg uploading) right away; raws + GIF are encoded meanwhile
       pending.encoded = (async () => {

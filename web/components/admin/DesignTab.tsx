@@ -385,6 +385,36 @@ export default function DesignTab({ pin, saved }: { pin: string; saved: BoothCon
           <Field label="כותרת משנה (אופציונלי)">
             <input className={input} value={draft.event_subtitle} maxLength={160} placeholder="למשל: 13.12.2026 · אולמי הגן" onChange={(e) => set("event_subtitle", e.target.value)} />
           </Field>
+          <div className="rounded-xl border-2 border-violet-200 bg-violet-50/40 p-3">
+            <p className="mb-1 font-bold text-slate-700">🖼️ הטקסט שמודפס על התמונות</p>
+            <p className="mb-2 text-xs text-slate-500">מופיע ליד הלוגו בתיבת הטקסט, ובפולארויד מתחת לברכה. אפשר לכתוב כאן משהו אחר מכותרת האירוע, למשל תאריך.</p>
+            <Toggle label="כמו כותרת האירוע וכותרת המשנה" checked={draft.photo_title === null && draft.photo_subtitle === null}
+              onChange={(v) => { set("photo_title", v ? null : draft.event_title); set("photo_subtitle", v ? null : draft.event_subtitle); }} />
+            {(draft.photo_title !== null || draft.photo_subtitle !== null) && (
+              <div className="mt-3 space-y-3">
+                <Field label="שורה ראשית (ריק = בלי)">
+                  <input className={input} value={draft.photo_title ?? ""} maxLength={120} placeholder={draft.event_title}
+                    onChange={(e) => set("photo_title", e.target.value)} />
+                </Field>
+                <Field label="שורה שנייה, קטנה (תאריך / טקסט, ריק = בלי)">
+                  <input className={input} value={draft.photo_subtitle ?? ""} maxLength={160} placeholder="למשל: 13.12.2026"
+                    onChange={(e) => set("photo_subtitle", e.target.value)} />
+                </Field>
+                <label className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
+                  📅 הוספת תאריך לשורה השנייה:
+                  <input type="date" className="rounded-lg border border-slate-300 px-2 py-1"
+                    onChange={(e) => {
+                      const [y, m, d] = e.target.value.split("-");
+                      if (!y || !m || !d) return;
+                      const date = `${d}.${m}.${y}`;
+                      const cur = (draft.photo_subtitle ?? "").trim();
+                      set("photo_subtitle", cur ? `${cur} · ${date}` : date);
+                      e.target.value = "";
+                    }} />
+                </label>
+              </div>
+            )}
+          </div>
           <Field label="מסגרת לברכה על הפולארויד">
             <Chips value={draft.blessing_frame} onChange={(v) => set("blessing_frame", v)} options={BLESSING_FRAMES} />
             <p className="mt-1 text-xs text-slate-500">רואים אותה בתצוגה למעלה כשעורכים את עיצוב הפולארויד עם &quot;תצוגה מקדימה של ברכה&quot;.</p>

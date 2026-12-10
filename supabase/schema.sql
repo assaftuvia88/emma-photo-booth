@@ -1546,3 +1546,13 @@ begin
     'current_name', v_current, 'server_now', now(),
     'layout_mode', e.layout_mode, 'backdrop_id', e.backdrop_id, 'pending_message', e.pending_message, 'figure_id', e.figure_id, 'star_id', e.star_id);
 end $$;
+
+-- ---------------------------------------------------------------------
+-- 25. Text printed on the photos, separate from the event title (e.g. a date or a short line).
+--     null → falls back to event_title / event_subtitle; '' → no text.
+-- ---------------------------------------------------------------------
+alter table public.booth_config add column if not exists photo_title text;
+alter table public.booth_config add column if not exists photo_subtitle text;
+alter table public.booth_config drop constraint if exists booth_config_photo_text_check;
+alter table public.booth_config add constraint booth_config_photo_text_check
+  check (coalesce(char_length(photo_title), 0) <= 120 and coalesce(char_length(photo_subtitle), 0) <= 160);

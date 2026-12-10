@@ -159,6 +159,8 @@ function sanitize(c: Record<string, unknown>) {
   const out: Record<string, unknown> = {
     event_title: str(c.event_title, 120),
     event_subtitle: str(c.event_subtitle, 160),
+    photo_title: c.photo_title === null ? null : str(c.photo_title, 120),
+    photo_subtitle: c.photo_subtitle === null ? null : str(c.photo_subtitle, 160),
     celebrant_name: typeof c.celebrant_name === "string" && c.celebrant_name.trim() ? c.celebrant_name.trim().slice(0, 40) : undefined,
     layout_mode: oneOf(c.layout_mode, LAYOUT_OPTIONS.map((o) => o.value)),
     aspect_ratio: oneOf(c.aspect_ratio, ASPECT_OPTIONS.map((o) => o.value)),
